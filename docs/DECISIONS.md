@@ -11,7 +11,7 @@ out. Newest first. For what shipped and when, see
 
 **Why:** A security review on 2026-12-26 found routes that trusted the caller for one of these.
 
-**Trade-offs:** If PawaPay's status API is down, callbacks answer 503 and PawaPay sends them again, so a payment can confirm a few minutes later. A payout that ends in a timeout stays « en cours » until a callback settles it, rather than being offered for withdrawal again.
+**Trade-offs:** If PawaPay's status API is down, callbacks answer 503 and PawaPay sends them again, so a payment can confirm a few minutes later. A payout that ends in a timeout stays « en cours » until a callback or the half-hourly re-check (`/api/cron/payout-reconcile`) settles it, rather than being offered for withdrawal again. The re-check records only PawaPay's own final answer; a payout PawaPay does not know stays open for a person to settle. A write that a browser sends from another website is refused in `middleware.ts`; the mobile app and servers send no Origin and are not concerned. One payment gives one lease: the request takes the payment for itself (`lib/lease-claim.ts`) before writing, and migration 122 adds the database rule.
 
 **Ruled out / alternatives:** a script Content-Security-Policy now: Clerk, PostHog and Meta load their own scripts, so it needs a report-only trial first.
 

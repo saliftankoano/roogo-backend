@@ -72,6 +72,8 @@ export function paymentCoversLease(
   // A payment that lost the race for the property is owed back to its payer.
   if (paid?.propertyLockConflict === true) return false;
   if (isStay) {
+    // A stay with no recorded price proves nothing: refuse rather than guess.
+    if (!(firstNumber(paid?.stayAmount) > 0)) return false;
     const promised =
       Math.max(
         firstNumber(paid?.stayAmount),

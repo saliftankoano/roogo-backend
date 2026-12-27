@@ -35,7 +35,14 @@ export async function claimLeaseForPayment(
   if (previous) {
     const age = now.getTime() - new Date(previous.split("#")[0]).getTime();
     // An unreadable claim is treated as dead, so it can never block for good.
-    if (Number.isFinite(age) && age <= LEASE_CLAIM_STALE_MS) return null;
+    // So is one dated in the future beyond any clock difference.
+    if (
+      Number.isFinite(age) &&
+      age <= LEASE_CLAIM_STALE_MS &&
+      age >= -LEASE_CLAIM_STALE_MS
+    ) {
+      return null;
+    }
   }
   // Unique per request, so only the holder can hand the claim back.
   const claim = `${now.toISOString()}#${crypto.randomUUID()}`;

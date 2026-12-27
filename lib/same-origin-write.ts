@@ -29,7 +29,7 @@ export function isForgedBrowserWrite(request: {
   if (request.hasBearer) return false;
   let originHost: string;
   try {
-    originHost = new URL(request.origin).hostname.toLowerCase();
+    originHost = new URL(request.origin).hostname.toLowerCase().replace(/\.$/, "");
   } catch {
     return true;
   }

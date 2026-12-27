@@ -168,6 +168,8 @@ export async function POST(
       .update(updateData)
       .eq("id", agreementId)
       .is(role === "renter" ? "renter_signed_at" : "owner_signed_at", null)
+      // A lease refused or ended while this request was on its way stays so.
+      .not("status", "in", "(declined,terminated,cancelled,expired)")
       .select("id");
 
     if (updateError) {
@@ -184,7 +186,7 @@ export async function POST(
     }
     if (!signedRows?.length) {
       return errorResponse(
-        role === "renter" ? "Renter already signed" : "Owner already signed",
+        "This agreement was already signed or is closed",
         409,
         req,
       );

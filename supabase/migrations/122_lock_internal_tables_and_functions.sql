@@ -17,6 +17,9 @@
 --   3. Creates account_deletion_requests if it is missing. The deletion form
 --      has always written to it, but no migration ever created it.
 --   4. Allows one lease per payment, when existing data permits it.
+--   5. Allows one deposit hold per payment, when existing data permits it.
+--   6. Makes the owner wallet view obey the caller's rights again and removes
+--      client grants on it (021 recreated it without that option).
 
 BEGIN;
 
