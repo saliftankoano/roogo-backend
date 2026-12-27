@@ -50,3 +50,9 @@ ORDER BY 1;
 SELECT id, public, file_size_limit, allowed_mime_types
 FROM storage.buckets
 ORDER BY public DESC, id;
+
+-- 6. Storage rules that let a client list, read or write files.
+SELECT policyname, roles, cmd, qual, with_check
+FROM pg_policies
+WHERE schemaname = 'storage' AND tablename = 'objects'
+ORDER BY policyname;
