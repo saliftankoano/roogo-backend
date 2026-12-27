@@ -175,7 +175,7 @@ export async function POST(req: Request) {
     try {
       validatedData = paymentInitiateSchema.parse(body);
     } catch (validationError) {
-      log("validation-failed", { error: String(validationError), body });
+      log("validation-failed", { error: String(validationError) });
       return errorResponse("Invalid request data", 400, req);
     }
 

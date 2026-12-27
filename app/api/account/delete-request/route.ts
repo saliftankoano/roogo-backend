@@ -29,7 +29,10 @@ export async function POST(req: Request) {
     // The form is open to people who cannot sign in. When someone is signed in,
     // the account comes from their session, never from the body.
     const clerkUserId = await resolveClerkId(req).catch(() => null);
-    const user = clerkUserId ? await getUserByClerkId(clerkUserId) : null;
+    // The request matters more than the link to the account: keep it anyway.
+    const user = clerkUserId
+      ? await getUserByClerkId(clerkUserId).catch(() => null)
+      : null;
 
     // Validate required fields
     if (!name || !email || !reason) {

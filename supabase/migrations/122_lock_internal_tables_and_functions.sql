@@ -1,8 +1,9 @@
 -- 122: internal tables and functions are for the server only
 --
--- NOT EXECUTED. Safe for every released app version: neither the web pages nor
--- the mobile app reads these tables or calls these functions with a client key,
--- only the API does, with the service role. Safe to run twice. Writes no data.
+-- NOT EXECUTED. Neither the web pages nor the mobile app reads these tables or
+-- calls these functions with a client key, only the API does, with the service
+-- role (checked in the code of both on 2026-12-26). Safe to run twice. Writes
+-- no data.
 --
 -- Read first what is open today (nothing is changed):
 --   supabase/audits/client_access_audit.sql

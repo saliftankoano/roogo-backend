@@ -142,10 +142,11 @@ export const jobApplicationUploadLimiter = redis
   : null;
 
 // Public forms without an account (candidatures, account deletion requests).
+// Generous per IP: on mobile data in Burkina many people share one carrier IP.
 export const publicFormLimiter = redis
   ? new Ratelimit({
       redis,
-      limiter: Ratelimit.slidingWindow(10, "1 h"),
+      limiter: Ratelimit.slidingWindow(30, "1 h"),
       analytics: true,
       prefix: "ratelimit:public-form",
     })

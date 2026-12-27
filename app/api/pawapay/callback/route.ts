@@ -20,23 +20,17 @@ import {
   extractPaymentPayerPhone,
   shouldApplyPaymentStatus,
 } from "@/lib/payment-failures";
-import { confirmPawaPayCallback } from "@/lib/pawapay-callback-check";
+import {
+  callbackIsAhead,
+  confirmPawaPayCallback,
+  isPawaPayAddress,
+} from "@/lib/pawapay-callback-check";
+import { resolvePawaPayConfig } from "@/lib/pawapay-config";
 import { queuePaymentFailureNotification } from "@/lib/payment-failure-notifications";
 import {
   finalizeMonthlyPropertyLock,
   isMonthlyProperty,
 } from "@/lib/property-lock-finalization";
-
-// PawaPay addresses. They only filter noise: what a callback says is checked
-// with PawaPay before it is believed.
-const PAWAPAY_IPS = [
-  "18.192.208.15", // Production
-  "18.195.113.136", // Production
-  "3.72.212.107", // Production
-  "54.73.125.42", // Production
-  "54.155.38.214", // Production
-  "54.73.130.113", // Production
-];
 
 export async function POST(req: Request) {
   const requestId = crypto.randomUUID().slice(0, 8);
@@ -64,8 +58,8 @@ export async function POST(req: Request) {
     });
 
     if (process.env.NODE_ENV === "production") {
-      if (!clientIp || !PAWAPAY_IPS.includes(clientIp)) {
-        log("ip-blocked", { clientIp, allowedIPs: PAWAPAY_IPS });
+      if (!isPawaPayAddress(clientIp, resolvePawaPayConfig().url)) {
+        log("ip-blocked", { clientIp });
         return NextResponse.json({ error: "Unauthorized IP" }, { status: 403 });
       }
     }
@@ -120,6 +114,17 @@ export async function POST(req: Request) {
     if (check.outcome === "unknown") {
       log("callback-not-ours", { transactionId, claimedStatus: claimed.status });
       return NextResponse.json({ error: "Unknown payment" }, { status: 404 });
+    }
+    if (callbackIsAhead(claimed.status, check.status)) {
+      log("callback-ahead-of-pawapay", {
+        transactionId,
+        claimedStatus: claimed.status,
+        status: check.status,
+      });
+      return NextResponse.json(
+        { error: "Not final at PawaPay yet; retry callback" },
+        { status: 503 },
+      );
     }
     const { status, data } = check;
     const failureReason = data.failureReason;

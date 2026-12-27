@@ -2,7 +2,7 @@
 
 ## Internal tables and functions, server only (security) — 2026-12-26
 
-- [ ] [122_lock_internal_tables_and_functions.sql](./122_lock_internal_tables_and_functions.sql): **not run.** RLS on and client grants removed on the internal `talent_*` tables and `property_pending_edits`; internal `SECURITY DEFINER` functions callable by the service role only; creates `account_deletion_requests` if missing; one lease per payment (skipped with a notice if existing data has duplicates). Safe to run twice and for every app version: no client reads these. Tested on a disposable Postgres 16. Run the read-only [client access audit](../audits/client_access_audit.sql) before and after. Until it runs, the deletion form fails with an error if its table does not exist.
+- [ ] [122_lock_internal_tables_and_functions.sql](./122_lock_internal_tables_and_functions.sql): **not run.** RLS on and client grants removed on the internal `talent_*` tables and `property_pending_edits`; internal `SECURITY DEFINER` functions callable by the service role only; creates `account_deletion_requests` if missing; one lease per payment (skipped with a notice if existing data has duplicates). Safe to run twice; nothing in the current web or mobile code reads these with a client key. Tested on a disposable Postgres 16. Run the read-only [client access audit](../audits/client_access_audit.sql) before and after. Until it runs, the deletion form fails with an error if its table does not exist.
 
 ## WhatsApp agent, phase 1 — 2026-12-06
 

@@ -55,6 +55,36 @@ export function paidLeaseTerms(
   };
 }
 
+/**
+ * Did the payment really cover what this lease will hand out? The months it
+ * covers, the deposit and a stay's price all turn into wallet money. An owner
+ * can edit the listing (price, months, daily or monthly) after a payment, so
+ * the amount PawaPay collected is the only ceiling that holds.
+ */
+export function paymentCoversLease(
+  amountPaid: unknown,
+  paid: Record<string, unknown> | null,
+  terms: PaidLeaseTerms,
+  isStay: boolean,
+): boolean {
+  const collected = Number(amountPaid);
+  if (!(collected > 0)) return false;
+  // A payment that lost the race for the property is owed back to its payer.
+  if (paid?.propertyLockConflict === true) return false;
+  if (isStay) {
+    const promised =
+      Math.max(
+        firstNumber(paid?.stayAmount),
+        firstNumber(paid?.ownerNetAmount),
+      ) + firstNumber(paid?.cautionAmount);
+    return promised <= collected;
+  }
+  const months =
+    Math.min(12, terms.cautionMois) +
+    Math.min(12, Math.max(1, terms.loyerAvanceMois));
+  return terms.monthlyRent > 0 && terms.monthlyRent * months <= collected;
+}
+
 /** Written on a move-in payment by the server only. */
 const SERVER_PAYMENT_KEYS = new Set([
   "monthlyRent",
@@ -81,6 +111,7 @@ const SERVER_PAYMENT_KEYS = new Set([
   "payoutProvider",
   "propertyLockFinalizedAt",
   "propertyLockConflict",
+  "propertyLockConflictAt",
 ]);
 
 /**

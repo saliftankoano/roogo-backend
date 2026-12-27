@@ -1,4 +1,4 @@
-import { paidLeaseTerms } from "@/lib/paid-lease-terms";
+import { paidLeaseTerms, paymentCoversLease } from "@/lib/paid-lease-terms";
 import { NextResponse } from "next/server";
 import { verifyToken } from "@clerk/backend";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -175,7 +175,7 @@ export async function POST(req: Request) {
       // Verify the caller has a completed property_lock transaction for this property.
       const { data: transaction } = await supabaseAdmin
         .from("transactions")
-        .select("id, status, type, deposit_id, metadata")
+        .select("id, status, type, amount, deposit_id, metadata")
         .eq("property_id", propertyId)
         .eq("user_id", user.id)
         .eq("type", "property_lock")
@@ -226,6 +226,24 @@ export async function POST(req: Request) {
             success: true,
             agreement: { id: paidAgreement.id },
           }),
+          req,
+        );
+      }
+      if (
+        !paymentCoversLease(
+          transaction.amount,
+          lockedTransactionMetadata,
+          terms,
+          property.period === "day",
+        )
+      ) {
+        console.error("Lease refused, payment does not cover its terms:", {
+          transactionId: transaction.id,
+          propertyId,
+        });
+        return errorResponse(
+          "This payment does not match the property anymore. Please contact support.",
+          409,
           req,
         );
       }
@@ -317,6 +335,21 @@ export async function POST(req: Request) {
       .single();
 
     if (insertError) {
+      // Two requests for the same payment: the other one created the lease.
+      if (insertError.code === "23505" && lockedTransactionId) {
+        const { data: winner } = await supabaseAdmin
+          .from("rental_agreements")
+          .select("id")
+          .eq("transaction_id", lockedTransactionId)
+          .limit(1)
+          .maybeSingle();
+        if (winner) {
+          return cors(
+            NextResponse.json({ success: true, agreement: { id: winner.id } }),
+            req,
+          );
+        }
+      }
       console.error("Error creating rental agreement:", insertError);
       return errorResponse("Failed to create agreement", 500, req);
     }
