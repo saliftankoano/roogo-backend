@@ -1,7 +1,12 @@
 import { cors, corsOptions } from "@/lib/api-helpers";
 import { NextResponse } from "next/server";
 import { verifyToken } from "@clerk/backend";
-import { getSupabaseClient, getUserByClerkId } from "@/lib/user-sync";
+import {
+  getOrSyncUserByClerkId,
+  getSupabaseClient,
+  getUserByClerkId,
+} from "@/lib/user-sync";
+import { resolveClerkId } from "@/lib/request-auth";
 
 export async function OPTIONS(req: Request) {
   return corsOptions(req);
@@ -37,8 +42,10 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Get User from Supabase
-    const user = await getUserByClerkId(clerkUserId);
+    // 2. Get User from Supabase. A brand new account can arrive here before
+    // Clerk's webhook has created its row: create it on first contact, or the
+    // phone stays linked to whoever used it before.
+    const user = await getOrSyncUserByClerkId(clerkUserId);
     if (!user) {
       return cors(
         NextResponse.json({ error: "User not found" }, { status: 404 })
@@ -80,7 +87,7 @@ export async function POST(req: Request) {
     console.error("Push token registration error:", error);
     return cors(
       NextResponse.json(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error: "Push token request failed" },
         { status: 500 }
       )
     );
@@ -97,6 +104,19 @@ export async function DELETE(req: Request) {
       );
     }
 
+    const clerkUserId = await resolveClerkId(req);
+    if (!clerkUserId) {
+      return cors(
+        NextResponse.json({ error: "Invalid token" }, { status: 401 })
+      );
+    }
+    const user = await getUserByClerkId(clerkUserId);
+    if (!user) {
+      return cors(
+        NextResponse.json({ error: "User not found" }, { status: 404 })
+      );
+    }
+
     const body = await req.json();
     const { expoPushToken } = body;
 
@@ -108,11 +128,12 @@ export async function DELETE(req: Request) {
 
     const supabase = getSupabaseClient();
 
-    // Remove token (no need to verify user for deletion if token matches)
+    // Only the signed-in person's own device
     const { error } = await supabase
       .from("user_push_tokens")
       .delete()
-      .eq("expo_push_token", expoPushToken);
+      .eq("expo_push_token", expoPushToken)
+      .eq("user_id", user.id);
 
     if (error) {
       console.error("Error deleting push token:", error);
@@ -122,10 +143,10 @@ export async function DELETE(req: Request) {
     }
 
     return cors(NextResponse.json({ success: true }));
-  } catch (error: unknown) {
+  } catch {
     return cors(
       NextResponse.json(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error: "Push token request failed" },
         { status: 500 }
       )
     );

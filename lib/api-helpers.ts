@@ -3,6 +3,10 @@ import { NextResponse } from "next/server";
 const ALLOWED_ORIGINS =
   process.env.CORS_ORIGIN?.split(",").map((o) => o.trim()) || [];
 
+// Never add Access-Control-Allow-Credentials here. Without it a page on another
+// site cannot send our session cookie together with an Authorization header,
+// which is what lets middleware.ts trust a Bearer request as "not a browser
+// forgery" (lib/same-origin-write.ts).
 export function cors(res: NextResponse, req?: Request) {
   const origin = req?.headers.get("origin") || "";
 

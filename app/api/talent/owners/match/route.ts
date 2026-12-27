@@ -1,3 +1,4 @@
+import { checkRateLimit, publicFormLimiter } from "@/lib/rate-limit";
 import { NextResponse } from "next/server";
 import { resolveClerkId } from "@/lib/request-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -8,6 +9,19 @@ export async function GET(req: Request) {
     const clerkId = await resolveClerkId(req);
     if (!clerkId) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
+
+    // A phone number in, "is this an owner" out: limited per account so it
+    // cannot be used to test numbers in bulk.
+    const { success: allowed, headers: rateHeaders } = await checkRateLimit(
+      publicFormLimiter,
+      `owner-match:${clerkId}`,
+    );
+    if (!allowed) {
+      return NextResponse.json(
+        { success: false, error: "Trop de vérifications. Réessayez plus tard." },
+        { status: 429, headers: rateHeaders },
+      );
     }
 
     const { searchParams } = new URL(req.url);
@@ -21,9 +35,15 @@ export async function GET(req: Request) {
       );
     }
 
-    const candidates = Array.from(new Set([phone, normalized, normalized.replace(/^\+226/, "")]))
-      .filter(Boolean)
-      .map((value) => value.replace(/'/g, "''"));
+    // These go into a PostgREST filter string, where a comma starts a new
+    // condition: keep digits and "+" only.
+    const candidates = Array.from(
+      new Set(
+        [phone, normalized, normalized.replace(/^\+226/, "")].map((value) =>
+          value.replace(/[^\d+]/g, ""),
+        ),
+      ),
+    ).filter(Boolean);
 
     const orQuery = candidates
       .flatMap((value) => [`phone.eq.${value}`, `whatsapp.eq.${value}`])

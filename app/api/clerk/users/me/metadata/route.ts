@@ -1,9 +1,10 @@
+import { trustedFacebookUrl } from "@/lib/trusted-links";
 import { createClerkClient, verifyToken } from "@clerk/backend";
 import { NextResponse } from "next/server";
 import {
   createUserInSupabase,
   fetchClerkSignupSnapshot,
-  type ClerkUserData,
+  toClerkUserData,
 } from "../../../../../../lib/user-sync";
 import { captureServerEvent, identifyServerUser } from "@/lib/posthog-server";
 import { isValidStoredPhone } from "@/lib/phone";
@@ -312,8 +313,12 @@ export async function POST(req: Request) {
 
     // PRIVATE
     if (companyName) privateMetadata.companyName = companyName;
-    if (professionalLink) privateMetadata.professionalLink = professionalLink;
-    if (facebookUrl) privateMetadata.facebookUrl = facebookUrl;
+    // Shown on public listings as « Voir la page Facebook »: kept only when it
+    // really goes to Facebook, otherwise it would be a link to anywhere.
+    const safeProfessionalLink = trustedFacebookUrl(professionalLink);
+    const safeFacebookUrl = trustedFacebookUrl(facebookUrl);
+    if (safeProfessionalLink) privateMetadata.professionalLink = safeProfessionalLink;
+    if (safeFacebookUrl) privateMetadata.facebookUrl = safeFacebookUrl;
     if (location) privateMetadata.location = location;
     if (sex) privateMetadata.sex = sex;
     if (dateOfBirth) privateMetadata.dateOfBirth = dateOfBirth;
@@ -518,21 +523,7 @@ export async function POST(req: Request) {
     // Sync updated user to Supabase directly (don't rely solely on webhook)
     try {
       const updatedUser = await clerk.users.getUser(userId);
-      const userData: ClerkUserData = {
-        id: updatedUser.id,
-        email_addresses: updatedUser.emailAddresses.map((e) => ({
-          email_address: e.emailAddress,
-        })),
-        first_name: updatedUser.firstName ?? undefined,
-        last_name: updatedUser.lastName ?? undefined,
-        image_url: updatedUser.imageUrl ?? undefined,
-        phone_numbers: updatedUser.phoneNumbers?.map((p) => ({
-          phone_number: p.phoneNumber,
-        })),
-        public_metadata: updatedUser.publicMetadata as ClerkUserData["public_metadata"],
-        private_metadata: updatedUser.privateMetadata as ClerkUserData["private_metadata"],
-        unsafe_metadata: updatedUser.unsafeMetadata as ClerkUserData["unsafe_metadata"],
-      };
+      const userData = toClerkUserData(updatedUser);
       // Snapshot signup geo from Clerk's session geoIP. Best-effort —
       // a Clerk API hiccup must not block the onboarding flow.
       const signupSnapshot = await fetchClerkSignupSnapshot(userId).catch(

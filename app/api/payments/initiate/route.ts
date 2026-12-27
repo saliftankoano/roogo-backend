@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyToken, createClerkClient } from "@clerk/backend";
 import {
-  ClerkUserData,
+  toClerkUserData,
   getSupabaseClient,
   getUserByClerkId,
   createUserInSupabase,
@@ -12,6 +12,8 @@ import { checkRateLimit, paymentLimiter } from "@/lib/rate-limit";
 import { BOOST_DURATION_DAYS } from "@/lib/constants";
 import { captureServerEvent } from "@/lib/posthog-server";
 import { getMoveInPaymentBreakdown } from "@/lib/move-in-payment";
+import { clientPaymentMetadata } from "@/lib/paid-lease-terms";
+import { isSoldTransactionType } from "@/lib/sold-transactions";
 import { resolvePawaPayConfig } from "@/lib/pawapay-config";
 import {
   creditOwnerEarningForSchedule,
@@ -145,22 +147,7 @@ export async function POST(req: Request) {
         });
         const clerkUser = await clerkClient.users.getUser(clerkUserId);
 
-        const userData: ClerkUserData = {
-          id: clerkUser.id,
-          email_addresses: clerkUser.emailAddresses.map((e) => ({
-            email_address: e.emailAddress,
-          })),
-          first_name: clerkUser.firstName || undefined,
-          last_name: clerkUser.lastName || undefined,
-          image_url: clerkUser.imageUrl,
-          phone_numbers: clerkUser.phoneNumbers.map((p) => ({
-            phone_number: p.phoneNumber,
-          })),
-          public_metadata:
-            clerkUser.publicMetadata as ClerkUserData["public_metadata"],
-          private_metadata:
-            clerkUser.privateMetadata as ClerkUserData["private_metadata"],
-        };
+        const userData = toClerkUserData(clerkUser);
 
         user = await createUserInSupabase(userData);
         log("user-synced", { userId: user?.id });
@@ -188,7 +175,7 @@ export async function POST(req: Request) {
     try {
       validatedData = paymentInitiateSchema.parse(body);
     } catch (validationError) {
-      log("validation-failed", { error: String(validationError), body });
+      log("validation-failed", { error: String(validationError) });
       return errorResponse("Invalid request data", 400, req);
     }
 
@@ -203,6 +190,14 @@ export async function POST(req: Request) {
       preAuthorisationCode,
       metadata,
     } = validatedData;
+
+    if (!isSoldTransactionType(transactionType)) {
+      log("unpriced-transaction-type", { transactionType });
+      return errorResponse("Ce service n'est plus proposé.", 400, req);
+    }
+    if (transactionType === "property_lock" && !propertyId) {
+      return errorResponse("Property is required for this payment", 400, req);
+    }
 
     // Resolve correspondent: new clients send `correspondent`, legacy clients send `provider`
     const resolvedCorrespondentCode: string =
@@ -244,7 +239,8 @@ export async function POST(req: Request) {
     const supabase = getSupabaseClient();
     let resolvedAmount = amount;
     let resolvedPropertyId = propertyId || null;
-    let resolvedMetadata: Record<string, unknown> = metadata || {};
+    let resolvedMetadata: Record<string, unknown> =
+      clientPaymentMetadata(metadata, transactionType);
     let appliedReferral = null as ReturnType<
       typeof applyReferralToQuote
     > | null;
@@ -596,7 +592,8 @@ export async function POST(req: Request) {
         user_id: user.id,
         property_id: resolvedPropertyId,
         payer_phone: formattedPhone,
-        otp_code: preAuthorisationCode || null,
+        // The operator's one-time code goes to PawaPay only; it is not kept.
+        otp_code: null,
         metadata: resolvedMetadata,
       })
       .select("id")
@@ -753,7 +750,6 @@ export async function POST(req: Request) {
       depositId,
       pawaPayStatus: result.status,
       resultKeys: Object.keys(result),
-      result: JSON.stringify(result).slice(0, 500),
     });
 
     if (!response.ok) {

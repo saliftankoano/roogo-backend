@@ -142,7 +142,7 @@ export async function POST(
     const { data: property, error: propError } = await supabase
       .from("properties")
       .select(
-        "price, caution_mois, loyer_avance_mois, status, quartier, address",
+        "price, caution_mois, loyer_avance_mois, status, period, quartier, address",
       )
       .eq("id", propertyId)
       .single();
@@ -159,6 +159,16 @@ export async function POST(
           {
             error: "This property is not available for direct payment",
           },
+          { status: 400 },
+        ),
+      );
+    }
+
+    // A daily stay is paid through its approved booking request, never here.
+    if (property.period === "day") {
+      return cors(
+        NextResponse.json(
+          { error: "This property is booked by the night, from the app" },
           { status: 400 },
         ),
       );

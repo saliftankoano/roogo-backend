@@ -1,3 +1,4 @@
+import { isForgedBrowserWrite } from "@/lib/same-origin-write";
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import {
@@ -209,6 +210,19 @@ const isOnboardingGateExempt = createRouteMatcher([
 export default clerkMiddleware(
   async (auth, req) => {
     const requestHost = getForwardedRequestHost(req.headers);
+    if (
+      isForgedBrowserWrite({
+        method: req.method,
+        origin: req.headers.get("origin"),
+        host: requestHost,
+        hasBearer: /^Bearer \S/i.test(req.headers.get("authorization") ?? ""),
+      })
+    ) {
+      return NextResponse.json(
+        { error: "Cross-site request refused" },
+        { status: 403 },
+      );
+    }
     const isMarketplaceRequest = isMeboHost(requestHost);
     const isInternalMarketplacePublicRequest =
       req.nextUrl.pathname === "/mebo" ||

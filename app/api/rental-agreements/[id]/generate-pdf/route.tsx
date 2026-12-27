@@ -3,6 +3,7 @@ import { verifyToken } from "@clerk/backend";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cors, corsOptions, errorResponse } from "@/lib/api-helpers";
 import { getUserByClerkId } from "@/lib/user-sync";
+import { storeAgreementPdf } from "@/lib/agreement-pdf-storage";
 import { convertIdsToLabels } from "@/lib/interdictions";
 import { getCityLabel } from "@/lib/property-url";
 import { pdf, type DocumentProps } from "@react-pdf/renderer";
@@ -116,8 +117,8 @@ async function loadAmenityNames(propertyId: string | undefined) {
 
 /**
  * POST /api/rental-agreements/:id/generate-pdf
- * Generates a PDF for a rental agreement, uploads it to Supabase Storage,
- * persists the URL on the agreement record, and returns { pdfUrl }.
+ * Generates a PDF for a rental agreement, stores it in a private bucket and
+ * returns { pdfUrl }, a link that expires after ten minutes.
  * Accessible by either the owner or the renter of the agreement.
  */
 export async function POST(
@@ -221,31 +222,20 @@ export async function POST(
     ) as React.ReactElement<DocumentProps>;
     const buffer = await pdf(element).toBuffer();
 
-    // ── Upload to Supabase Storage (reuse the existing "listing" bucket) ──
-    const fileName = `agreements/${agreementId}.pdf`;
-    const { error: uploadError } = await supabaseAdmin.storage
-      .from("listing")
-      .upload(fileName, buffer, {
-        contentType: "application/pdf",
-        upsert: true,
-      });
-
-    if (uploadError) {
-      console.error("Storage upload error:", uploadError);
+    // ── Store it privately and hand back a short-lived link ───────────────
+    let pdfUrl: string;
+    try {
+      pdfUrl = await storeAgreementPdf(
+        supabaseAdmin.storage,
+        agreementId,
+        buffer,
+      );
+    } catch (storageError) {
+      console.error("Storage upload error:", storageError);
       return errorResponse("Failed to store PDF", 500, req);
     }
 
-    const {
-      data: { publicUrl },
-    } = supabaseAdmin.storage.from("listing").getPublicUrl(fileName);
-
-    // ── Persist pdf_url on the agreement row ─────────────────────────────
-    await supabaseAdmin
-      .from("rental_agreements")
-      .update({ pdf_url: publicUrl })
-      .eq("id", agreementId);
-
-    return cors(NextResponse.json({ pdfUrl: publicUrl }), req);
+    return cors(NextResponse.json({ pdfUrl }), req);
   } catch (err) {
     console.error(
       "Error in POST /api/rental-agreements/[id]/generate-pdf:",

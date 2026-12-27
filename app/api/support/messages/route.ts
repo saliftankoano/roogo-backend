@@ -1,3 +1,4 @@
+import { isOwnStoragePath } from "@/lib/own-storage-path";
 import { NextResponse } from "next/server";
 import { cors, corsOptions, errorResponse } from "@/lib/api-helpers";
 import { resolveClerkId } from "@/lib/request-auth";
@@ -54,10 +55,13 @@ export async function POST(req: Request) {
     if (!body && attachments.length === 0) {
       return errorResponse("Message is empty", 400, req);
     }
+    if (body.length > 4000 || attachments.length > 10) {
+      return errorResponse("Message is too long", 400, req);
+    }
 
     // Attachments must belong to this user's upload namespace.
     const invalid = attachments.find(
-      (a) => !a.storagePath.startsWith(`${user.id}/`),
+      (a) => !isOwnStoragePath(a.storagePath, user.id),
     );
     if (invalid) {
       return errorResponse("Invalid attachment path", 400, req);

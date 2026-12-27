@@ -1,3 +1,4 @@
+import { isOwnStoragePath } from "@/lib/own-storage-path";
 import { NextResponse } from "next/server";
 import { cors, corsOptions, errorResponse } from "@/lib/api-helpers";
 import {
@@ -37,9 +38,9 @@ export async function POST(req: Request) {
       typeof body.backStoragePath === "string" ? body.backStoragePath : "";
 
     if (
-      !frontStoragePath.startsWith(`${user.id}/`) ||
+      !isOwnStoragePath(frontStoragePath, user.id) ||
       !frontStoragePath.endsWith("/front.jpg") ||
-      !backStoragePath.startsWith(`${user.id}/`) ||
+      !isOwnStoragePath(backStoragePath, user.id) ||
       !backStoragePath.endsWith("/back.jpg")
     ) {
       return errorResponse("Invalid document upload paths", 400, req);

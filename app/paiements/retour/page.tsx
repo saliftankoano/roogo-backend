@@ -422,7 +422,7 @@ function PaymentStatusChecker({
     const mobileDestination =
       flow === "listing_submission" ? "add-property" : "my-properties";
     const appDeepLink = depositId
-      ? `roogo://${mobileDestination}?payment_status=pending&depositId=${depositId}`
+      ? `roogo://${mobileDestination}?payment_status=pending&depositId=${encodeURIComponent(depositId)}`
       : `roogo://my-properties`;
 
     return (

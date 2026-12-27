@@ -1,6 +1,8 @@
+import { isCronRequest } from "@/lib/same-secret";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  finalizeDailyBookingAfterPayment,
   getDailyCompletionEligibleAt,
   getPropertyLabel,
   maybeCompleteDailyBooking,
@@ -70,7 +72,18 @@ async function expirePaymentWindows(nowIso: string) {
         .select("status")
         .eq("id", request.transaction_id)
         .maybeSingle();
-      if (transaction?.status === "completed") continue;
+      if (transaction?.status === "completed") {
+        // Paid, but the confirmation never finished (a crash, a lost callback).
+        try {
+          await finalizeDailyBookingAfterPayment(request.transaction_id);
+        } catch (finalizeError) {
+          console.error("Paid daily booking still not confirmed:", {
+            requestId: request.id,
+            error: String(finalizeError),
+          });
+        }
+        continue;
+      }
     }
 
     // Re-check the expiry in the UPDATE itself: reclaim_late_hotel_payment
@@ -217,8 +230,7 @@ async function completeEligible(nowIso: string) {
 }
 
 export async function GET(request: Request) {
-  const authHeader = request.headers.get("authorization");
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

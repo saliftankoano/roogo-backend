@@ -7,7 +7,11 @@ import {
 } from "@/lib/visites-3d";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { resolvePawaPayConfig } from "@/lib/pawapay-config";
-import { checkRateLimit, paymentLimiter } from "@/lib/rate-limit";
+import {
+  checkRateLimit,
+  paymentLimiter,
+  visit3dPhoneLimiter,
+} from "@/lib/rate-limit";
 import { captureServerEvent } from "@/lib/posthog-server";
 import {
   finalizeVisit3dCompletion,
@@ -19,7 +23,6 @@ import {
   parsePawaPayInitiationResponse,
   paymentFailureMessage,
 } from "@/lib/payment-failures";
-import { queuePaymentFailureNotification } from "@/lib/payment-failure-notifications";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -94,6 +97,14 @@ export async function POST(req: Request) {
 
   const contactPhone = normalizePhone(d.phone);
   const payerPhoneFormatted = toPawaPayPhone(d.payment_phone);
+  const { success: phoneAllowed, headers: phoneRateHeaders } =
+    await checkRateLimit(visit3dPhoneLimiter, `visit3d-phone:${payerPhoneFormatted}`);
+  if (!phoneAllowed) {
+    return NextResponse.json(
+      { error: "Trop de tentatives pour ce numéro. Réessayez demain." },
+      { status: 429, headers: phoneRateHeaders },
+    );
+  }
   const amount = computePrice(d.room_count);
   const supabase = supabaseAdmin;
 
@@ -247,13 +258,8 @@ export async function POST(req: Request) {
         { status: 202 },
       );
     }
-    await queuePaymentFailureNotification({
-      depositId,
-      failureCode: failure.code,
-      payerPhone: payerPhoneFormatted,
-      locale: "fr",
-      transactionType: "visit3d",
-    });
+    // No text message here: nobody proved the number is theirs, and the page
+    // already shows why the payment did not start.
 
     return NextResponse.json(
       {

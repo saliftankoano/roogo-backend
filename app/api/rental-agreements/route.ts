@@ -1,3 +1,8 @@
+import {
+  canSignAgreement,
+  paidLeaseTerms,
+  paymentCoversLease,
+} from "@/lib/paid-lease-terms";
 import { NextResponse } from "next/server";
 import { verifyToken } from "@clerk/backend";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -7,10 +12,132 @@ import { notifyUserWithTemplate } from "@/lib/push-notifications";
 import { addMonths, format } from "date-fns";
 import { creditOwnerEarningsForSchedules } from "@/lib/owner-wallet";
 import { unescapeText } from "@/lib/text-sanitize";
+import { finalizeDailyBookingAfterPayment } from "@/lib/daily-bookings";
 import {
-  getDailyCompletionEligibleAt,
-  toDailyCheckoutAt,
-} from "@/lib/daily-bookings";
+  claimLeaseForPayment,
+  releaseLeaseClaim,
+  transactionLeaseClaims,
+} from "@/lib/lease-claim";
+import { captureServerEvent } from "@/lib/posthog-server";
+
+/** The 12 monthly rows of a paid lease; the months paid at move-in are credited. */
+async function createMoveInSchedules(lease: {
+  agreementId: string;
+  propertyId: string;
+  renterId: string;
+  ownerId: string;
+  monthlyRent: number;
+  advanceMonths: number;
+  startDate: string | null;
+  transactionId: string | null;
+  now: Date;
+}) {
+  const scheduleStart = lease.startDate ? new Date(lease.startDate) : lease.now;
+  const schedules = Array.from({ length: 12 }, (_, i) => {
+    const isCoveredByMoveInPayment = i < lease.advanceMonths;
+    return {
+      agreement_id: lease.agreementId,
+      property_id: lease.propertyId,
+      renter_id: lease.renterId,
+      owner_id: lease.ownerId,
+      due_date: format(addMonths(scheduleStart, i), "yyyy-MM-dd"),
+      amount: lease.monthlyRent,
+      status: isCoveredByMoveInPayment ? "paid" : "upcoming",
+      transaction_id: isCoveredByMoveInPayment ? lease.transactionId : null,
+      paid_at: isCoveredByMoveInPayment ? lease.now.toISOString() : null,
+    };
+  });
+
+  const { data: insertedSchedules, error: scheduleError } = await supabaseAdmin
+    .from("rent_schedules")
+    .insert(schedules)
+    .select("id, status");
+
+  if (scheduleError) {
+    console.error("Error creating rent schedules:", scheduleError);
+    return;
+  }
+  const paidScheduleIds = (insertedSchedules || [])
+    .filter((schedule) => schedule.status === "paid")
+    .map((schedule) => schedule.id);
+  await creditOwnerEarningsForSchedules(paidScheduleIds);
+}
+
+/**
+ * Gives a paid monthly lease its missing rent schedule. Runs under the lease
+ * claim, which is only free once the request that wrote the lease is long
+ * gone, so two repairs (or a repair and the original) never both insert.
+ */
+async function repairMoveInSchedules(agreementId: string, transactionId: string) {
+  try {
+    const { data: lease } = await supabaseAdmin
+      .from("rental_agreements")
+      .select(
+        "id, status, property_id, renter_id, owner_id, monthly_rent, loyer_avance_mois, start_date, property_frequence",
+      )
+      .eq("id", agreementId)
+      .maybeSingle();
+    if (
+      !lease ||
+      lease.property_frequence === "journalier" ||
+      !canSignAgreement(lease.status)
+    ) {
+      return;
+    }
+    const { count, error: countError } = await supabaseAdmin
+      .from("rent_schedules")
+      .select("id", { count: "exact", head: true })
+      .eq("agreement_id", agreementId);
+    if (countError) return;
+    if ((count ?? 0) > 0) {
+      // The rows exist; make sure the months paid at move-in were credited.
+      // One credit per schedule is a database rule, so repeating is safe.
+      const { data: paidRows } = await supabaseAdmin
+        .from("rent_schedules")
+        .select("id")
+        .eq("agreement_id", agreementId)
+        .eq("transaction_id", transactionId)
+        .eq("status", "paid");
+      await creditOwnerEarningsForSchedules((paidRows || []).map((row) => row.id));
+      return;
+    }
+
+    const claims = transactionLeaseClaims(supabaseAdmin);
+    const claim = await claimLeaseForPayment(claims, transactionId);
+    if (!claim) return;
+
+    // Checked again now that nobody else can be writing them.
+    const { count: recount, error: recountError } = await supabaseAdmin
+      .from("rent_schedules")
+      .select("id", { count: "exact", head: true })
+      .eq("agreement_id", agreementId);
+    if (recountError || (recount ?? 0) > 0) return;
+
+    console.error("Paid lease had no rent schedule, creating it:", {
+      agreementId,
+      transactionId,
+    });
+    await createMoveInSchedules({
+      agreementId,
+      propertyId: lease.property_id,
+      renterId: lease.renter_id,
+      ownerId: lease.owner_id,
+      monthlyRent: Number(lease.monthly_rent),
+      advanceMonths: Math.min(
+        12,
+        Math.max(1, Number(lease.loyer_avance_mois || 1)),
+      ),
+      startDate: lease.start_date || null,
+      transactionId,
+      now: new Date(),
+    });
+  } catch (error) {
+    console.error("Rent schedule repair failed:", {
+      agreementId,
+      error: String(error),
+    });
+  }
+}
 
 export async function OPTIONS(req: Request) {
   return corsOptions(req);
@@ -54,8 +181,6 @@ export async function POST(req: Request) {
     const body = await req.json();
     const {
       applicationId,
-      startDate,
-      endDate,
       termsText,
       dosAndDonts = [],
       interdictions = [],
@@ -84,6 +209,10 @@ export async function POST(req: Request) {
       monthlyRent: number;
       cautionMois?: number;
       loyerAvanceMois?: number;
+    };
+    let { startDate, endDate } = body as {
+      startDate?: string;
+      endDate?: string;
     };
 
     // The mobile owner flow opens the agreement from a Roogo application and
@@ -130,8 +259,8 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!propertyId || !monthlyRent) {
-      return errorResponse("propertyId and monthlyRent are required", 400, req);
+    if (!propertyId) {
+      return errorResponse("propertyId is required", 400, req);
     }
 
     // Fetch the property (no is_test filter — supports test properties in dev)
@@ -152,6 +281,7 @@ export async function POST(req: Request) {
     let isRenterFlow = false;
     let lockedTransactionId: string | null = null;
     let lockedTransactionMetadata: Record<string, unknown> | null = null;
+    let leaseClaim: string | null = null;
 
     if (property.agent_id === user.id) {
       // --- Owner flow ---
@@ -162,6 +292,9 @@ export async function POST(req: Request) {
           req,
         );
       }
+      if (!(Number(monthlyRent) > 0)) {
+        return errorResponse("monthlyRent is required", 400, req);
+      }
       ownerId = user.id;
       renterId = bodyRenterId;
     } else {
@@ -169,7 +302,7 @@ export async function POST(req: Request) {
       // Verify the caller has a completed property_lock transaction for this property.
       const { data: transaction } = await supabaseAdmin
         .from("transactions")
-        .select("id, status, type, deposit_id, metadata")
+        .select("id, status, type, amount, deposit_id, metadata")
         .eq("property_id", propertyId)
         .eq("user_id", user.id)
         .eq("type", "property_lock")
@@ -187,12 +320,110 @@ export async function POST(req: Request) {
       }
 
       ownerId = property.agent_id;
-      renterId = bodyRenterId || user.id;
+      // The payer is the tenant. Rent and months are what they paid for, never
+      // what the request says: the months covered here become owner earnings.
+      renterId = user.id;
       isRenterFlow = true;
       // Use the Supabase transactions.id (FK target), not the PawaPay deposit ID
       lockedTransactionId = transaction.id;
       lockedTransactionMetadata =
         (transaction.metadata as Record<string, unknown> | null) || null;
+      const terms = paidLeaseTerms(lockedTransactionMetadata, property);
+      monthlyRent = terms.monthlyRent;
+      cautionMois = terms.cautionMois;
+      loyerAvanceMois = terms.loyerAvanceMois;
+      startDate = terms.startDate ?? startDate;
+      endDate = terms.endDate ?? endDate;
+
+      // One payment pays for one lease. Without this, a lease that was later
+      // declined could be created again and credit the owner a second time.
+      const { data: paidAgreement, error: paidAgreementError } =
+        await supabaseAdmin
+          .from("rental_agreements")
+          .select("id")
+          .eq("transaction_id", transaction.id)
+          .limit(1)
+          .maybeSingle();
+      if (paidAgreementError) {
+        return errorResponse("Unable to verify the agreement", 500, req);
+      }
+      if (paidAgreement) {
+        // A request that died right after writing the lease left it without
+        // its rent schedule, and the owner without the months already paid.
+        if (
+          property.period !== "day" &&
+          typeof lockedTransactionMetadata?.dailyBookingRequestId !== "string"
+        ) {
+          await repairMoveInSchedules(paidAgreement.id, transaction.id);
+        }
+        return cors(
+          NextResponse.json({
+            success: true,
+            agreement: { id: paidAgreement.id },
+          }),
+          req,
+        );
+      }
+      // A daily stay exists only through its approved booking request, which
+      // fixes the dates, the price and the owner's share. The booking writes
+      // the lease, never this route and never dates from the request.
+      if (
+        property.period === "day" ||
+        typeof lockedTransactionMetadata?.dailyBookingRequestId === "string"
+      ) {
+        const booking = await finalizeDailyBookingAfterPayment(transaction.id);
+        const bookingAgreementId =
+          booking.finalized && "agreementId" in booking
+            ? booking.agreementId
+            : null;
+        if (bookingAgreementId) {
+          return cors(
+            NextResponse.json({
+              success: true,
+              agreement: { id: bookingAgreementId },
+            }),
+            req,
+          );
+        }
+        console.error("Daily lease refused, booking not confirmed:", {
+          transactionId: transaction.id,
+          propertyId,
+          reason: "reason" in booking ? booking.reason : null,
+        });
+        await captureServerEvent(clerkUserId, "lease_refused_after_payment", {
+          transaction_id: transaction.id,
+          property_id: propertyId,
+          reason: "daily_booking_not_confirmed",
+        }).catch(() => {});
+        return errorResponse(
+          "This booking could not be confirmed. Please contact support.",
+          409,
+          req,
+        );
+      }
+      if (
+        !paymentCoversLease(
+          transaction.amount,
+          lockedTransactionMetadata,
+          terms,
+          false,
+        )
+      ) {
+        console.error("Lease refused, payment does not cover its terms:", {
+          transactionId: transaction.id,
+          propertyId,
+        });
+        await captureServerEvent(clerkUserId, "lease_refused_after_payment", {
+          transaction_id: transaction.id,
+          property_id: propertyId,
+          reason: "payment_does_not_cover_terms",
+        }).catch(() => {});
+        return errorResponse(
+          "This payment does not match the property anymore. Please contact support.",
+          409,
+          req,
+        );
+      }
     }
 
     // Daily rentals allow multiple concurrent agreements (different guests, different date
@@ -230,22 +461,6 @@ export async function POST(req: Request) {
           req,
         );
       }
-    } else if (isRenterFlow && lockedTransactionId) {
-      const { data: existingDailyAgreement } = await supabaseAdmin
-        .from("rental_agreements")
-        .select("id")
-        .eq("transaction_id", lockedTransactionId)
-        .maybeSingle();
-
-      if (existingDailyAgreement) {
-        return cors(
-          NextResponse.json({
-            success: true,
-            agreement: { id: existingDailyAgreement.id },
-          }),
-          req,
-        );
-      }
     }
 
     const now = new Date();
@@ -264,6 +479,34 @@ export async function POST(req: Request) {
             ),
           );
     const isDailyRenterFlow = isRenterFlow && property.period === "day";
+
+    // Two requests for the same payment must not both write a lease. Taken
+    // last, so every earlier answer leaves the payment free.
+    if (isRenterFlow && lockedTransactionId) {
+      leaseClaim = await claimLeaseForPayment(
+        transactionLeaseClaims(supabaseAdmin),
+        lockedTransactionId,
+      );
+      if (!leaseClaim) {
+        const { data: winner } = await supabaseAdmin
+          .from("rental_agreements")
+          .select("id")
+          .eq("transaction_id", lockedTransactionId)
+          .limit(1)
+          .maybeSingle();
+        if (winner) {
+          return cors(
+            NextResponse.json({ success: true, agreement: { id: winner.id } }),
+            req,
+          );
+        }
+        return errorResponse(
+          "The agreement is being prepared. Please try again in a moment.",
+          409,
+          req,
+        );
+      }
+    }
 
     // Daily renter bookings are fully consented at payment time, so both sides are auto-signed.
     // Monthly flows still start as draft and proceed through the signature workflow.
@@ -297,145 +540,46 @@ export async function POST(req: Request) {
       .single();
 
     if (insertError) {
+      if (leaseClaim && lockedTransactionId) {
+        await releaseLeaseClaim(
+          transactionLeaseClaims(supabaseAdmin),
+          lockedTransactionId,
+          leaseClaim,
+        );
+      }
+      // Two requests for the same payment: the other one created the lease.
+      if (insertError.code === "23505" && lockedTransactionId) {
+        const { data: winner } = await supabaseAdmin
+          .from("rental_agreements")
+          .select("id")
+          .eq("transaction_id", lockedTransactionId)
+          .limit(1)
+          .maybeSingle();
+        if (winner) {
+          return cors(
+            NextResponse.json({ success: true, agreement: { id: winner.id } }),
+            req,
+          );
+        }
+      }
       console.error("Error creating rental agreement:", insertError);
       return errorResponse("Failed to create agreement", 500, req);
-    }
-
-    // For daily rentals: immediately block the booked dates so no other renter can pick them.
-    // This fires at creation (not at activation) because payment was already captured at lock.
-    if (isDailyRenterFlow && startDate && endDate) {
-      const { error: blockError } = await supabaseAdmin
-        .from("property_blocked_dates")
-        .insert({
-          property_id: propertyId,
-          start_date: startDate,
-          end_date: endDate,
-          block_type: "booked",
-          agreement_id: agreement.id,
-          created_by: renterId,
-        });
-
-      if (blockError) {
-        console.error(
-          "Error auto-blocking dates for daily agreement:",
-          blockError,
-        );
-        // Non-fatal: agreement is created, dates will be visible as booked after next sync
-      }
-
-      // Escrow the caution if one was collected on the property_lock transaction.
-      // The payout phone + provider were captured at payment time and stored in metadata.
-      const meta = lockedTransactionMetadata || {};
-      const cautionAmount = Number(meta.cautionAmount || 0);
-      const payoutPhone =
-        typeof meta.payoutPhone === "string" ? meta.payoutPhone : null;
-      const payoutProvider =
-        typeof meta.payoutProvider === "string" ? meta.payoutProvider : null;
-
-      if (cautionAmount > 0 && payoutPhone && payoutProvider) {
-        const stayEndAt = new Date(`${endDate}T12:00:00Z`);
-        const reviewDeadlineAt = new Date(
-          stayEndAt.getTime() + 72 * 60 * 60 * 1000,
-        );
-
-        const { error: holdError } = await supabaseAdmin
-          .from("deposit_holds")
-          .insert({
-            agreement_id: agreement.id,
-            property_id: propertyId,
-            owner_id: ownerId,
-            renter_id: renterId,
-            amount: cautionAmount,
-            currency: "XOF",
-            source_transaction_id: lockedTransactionId,
-            renter_payout_phone: payoutPhone,
-            renter_payout_provider: payoutProvider,
-            status: "held",
-            stay_end_at: stayEndAt.toISOString(),
-            review_deadline_at: reviewDeadlineAt.toISOString(),
-          });
-
-        if (holdError) {
-          console.error(
-            "Error creating deposit hold for daily agreement:",
-            holdError,
-          );
-          // Non-fatal: agreement is created, hold can be backfilled manually if needed.
-        }
-      }
-
-      const stayAmount = Number(meta.stayAmount || 0);
-      const ownerCommissionAmount = Number(meta.ownerCommissionAmount || 0);
-      const ownerCommissionBps = Number(meta.ownerCommissionBps || 0);
-      const ownerNetAmount = Number(meta.ownerNetAmount || 0);
-
-      if (stayAmount > 0 && ownerNetAmount >= 0) {
-        const checkoutAt = toDailyCheckoutAt(endDate);
-        const availableAt = getDailyCompletionEligibleAt(checkoutAt);
-        const { error: earningError } = await supabaseAdmin
-          .from("owner_earnings")
-          .insert({
-            owner_id: ownerId,
-            schedule_id: null,
-            transaction_id: lockedTransactionId,
-            property_id: propertyId,
-            agreement_id: agreement.id,
-            source_type: "daily_stay",
-            gross_rent_amount: stayAmount,
-            fee_rate_bps: ownerCommissionBps,
-            fee_amount: ownerCommissionAmount,
-            net_amount: ownerNetAmount,
-            currency: "XOF",
-            earned_at: now.toISOString(),
-            available_at: availableAt.toISOString(),
-          });
-
-        if (earningError) {
-          console.error(
-            "Error creating daily stay owner earning:",
-            earningError,
-          );
-        }
-      }
     }
 
     // Renter flow: generate 12 monthly rent schedules immediately (only for mensuel — daily rentals have no schedule)
     if (isRenterFlow) {
       if (property.period !== "day") {
-        const scheduleStart = startDate ? new Date(startDate) : now;
-
-        const schedules = Array.from({ length: 12 }, (_, i) => {
-          const dueDate = addMonths(scheduleStart, i);
-          const isCoveredByMoveInPayment = i < resolvedLoyerAvanceMois;
-          return {
-            agreement_id: agreement.id,
-            property_id: propertyId,
-            renter_id: renterId,
-            owner_id: ownerId,
-            due_date: format(dueDate, "yyyy-MM-dd"),
-            amount: monthlyRent,
-            status: isCoveredByMoveInPayment ? "paid" : "upcoming",
-            transaction_id: isCoveredByMoveInPayment
-              ? lockedTransactionId
-              : null,
-            paid_at: isCoveredByMoveInPayment ? now.toISOString() : null,
-          };
+        await createMoveInSchedules({
+          agreementId: agreement.id,
+          propertyId,
+          renterId,
+          ownerId,
+          monthlyRent: Number(monthlyRent),
+          advanceMonths: resolvedLoyerAvanceMois,
+          startDate: startDate || null,
+          transactionId: lockedTransactionId,
+          now,
         });
-
-        const { data: insertedSchedules, error: scheduleError } =
-          await supabaseAdmin
-            .from("rent_schedules")
-            .insert(schedules)
-            .select("id, status");
-
-        if (scheduleError) {
-          console.error("Error creating rent schedules:", scheduleError);
-        } else {
-          const paidScheduleIds = (insertedSchedules || [])
-            .filter((schedule) => schedule.status === "paid")
-            .map((schedule) => schedule.id);
-          await creditOwnerEarningsForSchedules(paidScheduleIds);
-        }
       }
 
       // Notify owner; daily stays are already auto-signed, monthly stays still need prep.

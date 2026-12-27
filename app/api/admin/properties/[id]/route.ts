@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cors, corsOptions, errorResponse } from "@/lib/api-helpers";
-import { getStaffOrFounder } from "@/lib/api-auth";
+import { getStaffOrFounder, userCan } from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
 type PropertyDetailsRow = Record<string, unknown>;
@@ -185,7 +185,12 @@ export async function GET(
       return errorResponse("Failed to fetch sale intake", 500, req);
     }
 
-    const activeLease = await loadActiveLease(id);
+    // The tenant's contact card and rent, and the seller's contact and price,
+    // go only to the staff levels that work on them.
+    const activeLease = userCan(user, "applications.manage")
+      ? await loadActiveLease(id)
+      : null;
+    const maySeeSale = userCan(user, "saleChat.view");
 
     // « Vendu » (migration 093): the views do not carry the sold columns, so
     // read them from the table. Before 093 runs they are missing: no sale.
@@ -244,8 +249,11 @@ export async function GET(
               }
             : null,
           soldAt: soldRow?.sold_at ?? null,
-          soldPrice: soldRow?.sold_price == null ? null : Number(soldRow.sold_price),
-          saleIntake: intake ?? null,
+          soldPrice:
+            !maySeeSale || soldRow?.sold_price == null
+              ? null
+              : Number(soldRow.sold_price),
+          saleIntake: maySeeSale ? (intake ?? null) : null,
           activeLease,
         },
       }),
@@ -275,7 +283,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const user = await getStaffOrFounder(req);
+    const user = await getStaffOrFounder(req, "listings.write");
     if (!user) return errorResponse("Forbidden", 403, req);
 
     const { id } = await params;

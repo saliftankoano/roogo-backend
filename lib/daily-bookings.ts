@@ -1,3 +1,8 @@
+import {
+  claimLeaseForPayment,
+  releaseLeaseClaim,
+  transactionLeaseClaims,
+} from "@/lib/lease-claim";
 import { addHours } from "date-fns";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
@@ -378,6 +383,20 @@ async function createDailyAgreementForRequest(
   const property = await fetchDailyProperty(request.property_id);
   if (!property) throw new Error("Property not found");
 
+  // The callback and the payer's status checks arrive together: only the one
+  // that takes the payment writes the lease, the others are asked again.
+  const claims = transactionLeaseClaims(supabaseAdmin);
+  const claim = await claimLeaseForPayment(claims, transactionId);
+  if (!claim) {
+    // The other request is writing the lease right now: give it a moment.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const winner = await findDailyAgreementForPayment(transactionId);
+      if (winner) return winner;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    throw new Error("Daily lease is being created by another request");
+  }
+
   const nowIso = new Date().toISOString();
   const { data: agreement, error: agreementError } = await supabaseAdmin
     .from("rental_agreements")
@@ -402,9 +421,27 @@ async function createDailyAgreementForRequest(
     .select("id")
     .single();
 
-  if (agreementError) throw agreementError;
+  if (agreementError) {
+    await releaseLeaseClaim(claims, transactionId, claim);
+    if (agreementError.code === "23505") {
+      const winner = await findDailyAgreementForPayment(transactionId);
+      if (winner) return winner;
+    }
+    throw agreementError;
+  }
 
   return agreement.id as string;
+}
+
+async function findDailyAgreementForPayment(transactionId: string) {
+  const { data, error } = await supabaseAdmin
+    .from("rental_agreements")
+    .select("id")
+    .eq("transaction_id", transactionId)
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return (data?.id as string | undefined) ?? null;
 }
 
 async function ensureDailyDepositHold({

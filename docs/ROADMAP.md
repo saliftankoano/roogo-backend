@@ -17,6 +17,15 @@ work continues in the **Feature Checklist** and detailed sections that follow.
 
 ## Now
 
+- [ ] **Security hardening** — built 2026-12-26 ([decision](./DECISIONS.md#the-server-believes-only-what-it-can-check--2026-12-26)); not merged, not deployed.
+  - [ ] Salif runs `supabase/audits/client_access_audit.sql` (read only), then migration 122.
+  - [ ] Salif runs migration 095 once old mobile versions are gone.
+  - [ ] Give a staff level to each intern who must still edit listings; replace the shared staff code with invitations only.
+  - [ ] Staff screen for account deletion requests (they are stored, nobody is told); delete identity documents when an account is deleted.
+  - [ ] Move the web pages off the public listing view, then limit that view to online listings.
+  - [ ] Success fee and referral commission follow the rent really collected, not the rent declared at listing.
+  - [ ] Try a script Content-Security-Policy in report-only mode.
+
 - [ ] **Money-first Accueil and Ventes 3D** — built 2026-12-06 on branch `feat/accueil-argent` (see [changelog](./CHANGELOG.md#2026-12-06)); not merged, not deployed.
   - [ ] Salif runs migration 119.
   - [ ] Salif sets the December 3D goal on Accueil.

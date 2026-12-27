@@ -20,22 +20,17 @@ import {
   extractPaymentPayerPhone,
   shouldApplyPaymentStatus,
 } from "@/lib/payment-failures";
+import {
+  callbackIsAhead,
+  confirmPawaPayCallback,
+  isPawaPayAddress,
+} from "@/lib/pawapay-callback-check";
+import { resolvePawaPayConfig } from "@/lib/pawapay-config";
 import { queuePaymentFailureNotification } from "@/lib/payment-failure-notifications";
 import {
   finalizeMonthlyPropertyLock,
   isMonthlyProperty,
 } from "@/lib/property-lock-finalization";
-
-// PawaPay IPs to whitelist
-const PAWAPAY_IPS = [
-  "3.64.89.224", // Sandbox
-  "18.192.208.15", // Production
-  "18.195.113.136", // Production
-  "3.72.212.107", // Production
-  "54.73.125.42", // Production
-  "54.155.38.214", // Production
-  "54.73.130.113", // Production
-];
 
 export async function POST(req: Request) {
   const requestId = crypto.randomUUID().slice(0, 8);
@@ -63,40 +58,85 @@ export async function POST(req: Request) {
     });
 
     if (process.env.NODE_ENV === "production") {
-      if (!clientIp || !PAWAPAY_IPS.includes(clientIp)) {
-        log("ip-blocked", { clientIp, allowedIPs: PAWAPAY_IPS });
+      if (!isPawaPayAddress(clientIp, resolvePawaPayConfig().url)) {
+        log("ip-blocked", { clientIp });
         return NextResponse.json({ error: "Unauthorized IP" }, { status: 403 });
       }
     }
 
     // 1. Parse Body
     const body = await req.json();
-    const data = Array.isArray(body) ? body[0] : body;
-
-    const transactionId = data.depositId || data.payoutId || data.refundId;
-    const { status, failureReason } = data;
-
-    log("callback-parsed", {
-      transactionId,
-      status,
-      failureReason,
-      idType: data.depositId
-        ? "deposit"
-        : data.payoutId
-          ? "payout"
-          : data.refundId
-            ? "refund"
-            : "unknown",
-      bodyKeys: Object.keys(data),
-      rawBody: JSON.stringify(data).slice(0, 500),
-    });
-
-    if (!transactionId || !status) {
-      log("invalid-payload", { transactionId, status, data });
+    const claimed = Array.isArray(body) ? body[0] : body;
+    if (!claimed || typeof claimed !== "object") {
       return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
     }
 
-    if (data.payoutId) {
+    const transactionId =
+      claimed.depositId || claimed.payoutId || claimed.refundId;
+
+    log("callback-parsed", {
+      transactionId,
+      claimedStatus: claimed.status,
+      idType: claimed.depositId
+        ? "deposit"
+        : claimed.payoutId
+          ? "payout"
+          : claimed.refundId
+            ? "refund"
+            : "unknown",
+      bodyKeys: Object.keys(claimed),
+    });
+
+    if (!transactionId || !claimed.status) {
+      log("invalid-payload", { transactionId, claimedStatus: claimed.status });
+      return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+    }
+
+    // Refund callbacks carry no deposit or payout of ours to update.
+    if (!claimed.depositId && !claimed.payoutId) {
+      log("refund-acknowledged", { refundId: transactionId });
+      return NextResponse.json({ received: true });
+    }
+
+    // 1b. Ask PawaPay, with our own key, what really happened. The callback is
+    // only a hint that something changed.
+    const check = await confirmPawaPayCallback(
+      claimed.depositId ? "deposit" : "payout",
+      transactionId,
+    );
+    if (check.outcome === "unavailable") {
+      log("callback-check-unavailable", { transactionId, reason: check.reason });
+      return NextResponse.json(
+        { error: "Unable to confirm with PawaPay; retry callback" },
+        { status: 503 },
+      );
+    }
+    if (check.outcome === "unknown") {
+      log("callback-not-ours", { transactionId, claimedStatus: claimed.status });
+      return NextResponse.json({ error: "Unknown payment" }, { status: 404 });
+    }
+    if (callbackIsAhead(claimed.status, check.status)) {
+      log("callback-ahead-of-pawapay", {
+        transactionId,
+        claimedStatus: claimed.status,
+        status: check.status,
+      });
+      return NextResponse.json(
+        { error: "Not final at PawaPay yet; retry callback" },
+        { status: 503 },
+      );
+    }
+    const { status, data } = check;
+    const failureReason = data.failureReason;
+    if (status !== claimed.status) {
+      log("callback-status-corrected", {
+        transactionId,
+        claimedStatus: claimed.status,
+        status,
+      });
+    }
+
+    if (claimed.payoutId && !claimed.depositId) {
       try {
         const updateResult = await updateOwnerPayoutFromPawaPayStatus(
           transactionId,
@@ -251,7 +291,6 @@ export async function POST(req: Request) {
         fetchError: String(fetchError),
         pawaPayStatus: status,
         failureReason: failureReason ? JSON.stringify(failureReason) : null,
-        fullPayload: JSON.stringify(data).slice(0, 1000),
       });
 
       // Still return 200 OK to PawaPay to acknowledge receipt
@@ -342,7 +381,11 @@ export async function POST(req: Request) {
             failure_code: dbStatus === "failed" ? failure.code : null,
             failure_reason:
               dbStatus === "failed" ? failure.providerMessage : null,
-            metadata: { ...(transaction.metadata || {}), ...data },
+            // A repeated callback changes nothing: it must not write an older
+            // copy of the metadata over what the server added since.
+            ...(dbStatus === transaction.status
+              ? {}
+              : { metadata: { ...(transaction.metadata || {}), ...data } }),
             updated_at: new Date().toISOString(),
           })
           .eq("deposit_id", transactionId)
@@ -645,9 +688,6 @@ export async function POST(req: Request) {
       error: String(error),
       stack: error instanceof Error ? error.stack : undefined,
     });
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Callback failed" }, { status: 500 });
   }
 }

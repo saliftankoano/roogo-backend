@@ -100,7 +100,7 @@ supabase/
 middleware.ts              # Clerk auth + onboarding gate
 next.config.ts             # Images, redirects, experimental body-size config
 instrumentation-client.ts  # PostHog init
-vercel.json                # Cron: /api/cron/aggregate-views, property-storage-cleanup
+vercel.json                # Crons under /api/cron/* (views, storage cleanup, deposits, daily bookings, payout-reconcile, social, studio)
 docs/                      # pawapay-test-numbers.md, runbooks, integration notes
 ```
 
@@ -117,7 +117,7 @@ Grouped by concern. Every route handler is in `route.ts`.
 - `api/admin/` — staff-only endpoints
 - `api/cron/` — scheduled jobs (aggregate-views, property-storage-cleanup)
 - `api/pricing/`, `api/push-tokens/`, `api/auth/`, `api/users/`
-- `api/careers/apply`, `api/account/delete-request`, `api/health`, `api/test-webhook`
+- `api/careers/apply`, `api/account/delete-request`, `api/health`
 
 ### Middleware (`middleware.ts`)
 
@@ -148,7 +148,8 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 CLERK_SECRET_KEY
-CLERK_WEBHOOK_SIGNING_SECRET
+CLERK_WEBHOOK_SIGNING_SECRET   # CLERK_WEBHOOK_SECRET is accepted too
+CRON_SECRET              # every /api/cron/* route answers 401 without it
 UPSTASH_REDIS_REST_URL   # optional; falls back to KV_REST_API_URL (lib/redis-env.ts)
 UPSTASH_REDIS_REST_TOKEN # optional; falls back to KV_REST_API_TOKEN
 KV_REST_API_URL          # Vercel KV / Upstash integration (set on Production, Preview, Development): what production uses for rate limiting
@@ -182,7 +183,8 @@ Tailwind 4 with shadcn component library and Radix primitives under `components/
 ### Configuration notes
 
 - `next.config.ts` — image `remotePatterns` whitelists Supabase + Clerk image hosts. The `experimental.middlewareClientMaxBodySize` **must stay ≥ 25mb** as long as upload routes accept base64-in-JSON payloads (see principles below). `serverActions.bodySizeLimit` mirrors the same number.
-- `vercel.json` — crons: `aggregate-views` hourly batching at 03:00 UTC, `property-storage-cleanup` hourly.
+- `vercel.json` — crons: see the file. Every cron route starts with `isCronRequest(request)` (`lib/same-secret.ts`).
+- `middleware.ts` refuses a POST/PUT/PATCH/DELETE whose `Origin` is another website and that carries no Bearer token (`lib/same-origin-write.ts`). A new site of ours that posts to this API must be added to `OUR_HOSTS` there.
 
 ## Engineering Principles
 

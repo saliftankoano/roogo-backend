@@ -44,6 +44,16 @@ All 001–073 are marked on Salif's confirmation dated 2026-09-13 UTC. The [ledg
 
 Treat earlier production-migration checklist wording as a historical snapshot when it conflicts with this current execution record. App/device validation gates remain separate. Consult the target environment's actual history/schema before applying any SQL; future changes use a new numeric version. See the [filename decision](./DECISIONS.md#executed-migration-filenames-preserve-sql-and-the-source-of-execution-evidence--2026-09-13).
 
+## How does the server decide what to believe about money?
+
+Since the security hardening of 2026-12-26 and 27 ([decision](./DECISIONS.md#the-server-believes-only-what-it-can-check--2026-12-26)):
+
+- **Callbacks.** `/api/pawapay/callback` asks PawaPay for the real state (`lib/pawapay-callback-check.ts`) and acts on that answer. No clear answer means 503, so PawaPay sends the callback again.
+- **Leases.** A paid lease takes rent, months and dates from its payment (`lib/paid-lease-terms.ts`). The request first takes the payment for itself (`lib/lease-claim.ts`), so two requests never both write a lease; migration 122 adds a unique index. A daily stay lease is written only by its booking (`finalizeDailyBookingAfterPayment`).
+- **Payouts and deposit refunds.** An uncertain send stays in progress. `/api/cron/payout-reconcile` re-checks open ones every 30 minutes and records only PawaPay's final answer. It never sends money and never fails a payout PawaPay does not know: those are logged as "open for more than a day" for a person to settle.
+- **Browsers.** `middleware.ts` refuses writes started by another website (`lib/same-origin-write.ts`).
+- **Lease PDFs.** Generated into the private bucket `rental-agreement-imports` under `generated/`, opened with a ten-minute link (`lib/agreement-pdf-storage.ts`).
+
 ## How do failed and uncertain customer payments recover?
 
 Roogo keeps payment collection, reservation fulfillment and notification delivery separate. This behavior is implemented in [web PR #29](https://github.com/saliftankoano/roogo-web/pull/29) and [mobile PR #29](https://github.com/saliftankoano/roogo/pull/29); both remain open as of 2026-09-09. Database prerequisites 070–072 were executed and verified on Roogo that day; the API/mobile feature has not been released by this task. See the [execution ledger](../supabase/migrations/README.md). Local tests and the web preview do not establish production release.

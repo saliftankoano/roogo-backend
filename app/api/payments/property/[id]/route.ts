@@ -2,6 +2,7 @@ import { cors, corsOptions } from "@/lib/api-helpers";
 import { NextResponse } from "next/server";
 import { verifyToken } from "@clerk/backend";
 import { getSupabaseClient, getUserByClerkId } from "@/lib/user-sync";
+import { userRowCan } from "@/lib/staff-access-server";
 
 /**
  * @description Handle OPTIONS request for CORS
@@ -73,7 +74,13 @@ export async function GET(
 
     // Only the agent/owner can see the transactions for their property
     // (Or staff members)
-    if (property.agent_id !== user.id && user.user_type !== "staff") {
+    if (
+      property.agent_id !== user.id &&
+      !(
+        ["staff", "founder"].includes(user.user_type) &&
+        userRowCan(user, "finances.view")
+      )
+    ) {
       return cors(
         NextResponse.json({ error: "Forbidden: Not your property" }, { status: 403 })
       );
@@ -82,7 +89,8 @@ export async function GET(
     // 4. Fetch transactions for this property
     const { data: transactions, error: txError } = await supabase
       .from("transactions")
-      .select("*")
+      // What the payment list shows, nothing about who paid or from which number.
+      .select("id, type, amount, currency, status, provider, created_at")
       .eq("property_id", propertyId)
       .order("created_at", { ascending: false });
 

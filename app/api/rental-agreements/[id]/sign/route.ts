@@ -1,3 +1,4 @@
+import { canSignAgreement } from "@/lib/paid-lease-terms";
 import { NextResponse } from "next/server";
 import { verifyToken } from "@clerk/backend";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -87,6 +88,10 @@ export async function POST(
       return errorResponse("Forbidden: you are not the renter", 403, req);
     }
 
+    if (!canSignAgreement(agreement.status)) {
+      return errorResponse("This agreement can no longer be signed", 409, req);
+    }
+
     const now = new Date().toISOString();
     const updateData: Record<string, string | null> = {};
 
@@ -156,10 +161,16 @@ export async function POST(
       updateData.status = "active";
     }
 
-    const { error: updateError } = await supabaseAdmin
+    // Only while this party has not signed yet: a double tap must not run
+    // what follows a signature twice.
+    const { data: signedRows, error: updateError } = await supabaseAdmin
       .from("rental_agreements")
       .update(updateData)
-      .eq("id", agreementId);
+      .eq("id", agreementId)
+      .is(role === "renter" ? "renter_signed_at" : "owner_signed_at", null)
+      // A lease refused or ended while this request was on its way stays so.
+      .not("status", "in", "(declined,terminated,cancelled,expired)")
+      .select("id");
 
     if (updateError) {
       console.error("Error updating agreement signature:", updateError);
@@ -172,6 +183,13 @@ export async function POST(
         );
       }
       return errorResponse("Failed to record signature", 500, req);
+    }
+    if (!signedRows?.length) {
+      return errorResponse(
+        "This agreement was already signed or is closed",
+        409,
+        req,
+      );
     }
 
     // Generate rent schedule rows (one per month for the lease term) when agreement becomes active. Daily rentals have no schedule.

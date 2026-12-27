@@ -1,3 +1,4 @@
+import { isOwnStoragePath } from "@/lib/own-storage-path";
 import { NextResponse } from "next/server";
 import { cors, corsOptions, errorResponse, safeError } from "@/lib/api-helpers";
 import {
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
         return errorResponse("Unsupported proof URL", 400, req);
       }
     } else {
-      if (!storagePath?.startsWith(`${user.id}/`) || externalUrl) {
+      if (!isOwnStoragePath(storagePath, user.id) || externalUrl) {
         return errorResponse("Invalid proof upload path", 400, req);
       }
       verifiedMimeType = getAdvertiserProofStorageMimeType(

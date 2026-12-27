@@ -66,9 +66,12 @@ export async function POST(
     const headerSessionId = req.headers.get(VIEW_SESSION_HEADER_NAME)?.trim();
     const cookieSessionId =
       cookieStore.get(VIEW_SESSION_COOKIE_NAME)?.value.trim() || "";
-    const viewSessionId =
-      headerSessionId || cookieSessionId || generateViewSessionId();
-    const shouldSetCookie = !headerSessionId && !cookieSessionId;
+    // A signed-in account counts once per listing, whatever session id it
+    // sends: the caller chooses that header, so it cannot be what limits them.
+    const viewSessionId = clerkId
+      ? `account:${clerkId}`
+      : headerSessionId || cookieSessionId || generateViewSessionId();
+    const shouldSetCookie = !clerkId && !headerSessionId && !cookieSessionId;
 
     const viewerCity =
       req.headers.get(VIEWER_CITY_HEADER_NAME)?.trim() ||
