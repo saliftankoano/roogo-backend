@@ -4,7 +4,8 @@
  * payment for itself, and only the one that succeeds may write the lease.
  *
  * The claim is a timestamp on the payment, written only if nobody else wrote
- * one in between. A claim whose request died is free again after two minutes.
+ * one in between. A claim whose request died is free again after two minutes,
+ * and a request that fails cleanly hands it back at once.
  * The unique index of migration 122 is the database's own guarantee; this
  * covers the same case before and after that migration runs.
  */
@@ -25,21 +26,48 @@ export async function claimLeaseForPayment(
   store: LeaseClaimStore,
   transactionId: string,
   now: Date = new Date(),
-): Promise<boolean> {
+): Promise<string | null> {
   const metadata = (await store.read(transactionId)) ?? {};
   const previous =
     typeof metadata[LEASE_CLAIM_KEY] === "string"
       ? (metadata[LEASE_CLAIM_KEY] as string)
       : null;
   if (previous) {
-    const age = now.getTime() - new Date(previous).getTime();
-    if (!(age > LEASE_CLAIM_STALE_MS)) return false;
+    const age = now.getTime() - new Date(previous.split("#")[0]).getTime();
+    // An unreadable claim is treated as dead, so it can never block for good.
+    if (Number.isFinite(age) && age <= LEASE_CLAIM_STALE_MS) return null;
   }
-  return store.write(
+  // Unique per request, so only the holder can hand the claim back.
+  const claim = `${now.toISOString()}#${crypto.randomUUID()}`;
+  const won = await store.write(
     transactionId,
-    { ...metadata, [LEASE_CLAIM_KEY]: now.toISOString() },
+    { ...metadata, [LEASE_CLAIM_KEY]: claim },
     previous,
   );
+  return won ? claim : null;
+}
+
+/**
+ * Hands the payment back when the holder could not write the lease, so the
+ * next attempt does not wait for the claim to go stale. Never throws.
+ */
+export async function releaseLeaseClaim(
+  store: LeaseClaimStore,
+  transactionId: string,
+  claim: string,
+): Promise<void> {
+  try {
+    const metadata = (await store.read(transactionId)) ?? {};
+    if (metadata[LEASE_CLAIM_KEY] !== claim) return;
+    const rest = { ...metadata };
+    delete rest[LEASE_CLAIM_KEY];
+    await store.write(transactionId, rest, claim);
+  } catch (error) {
+    console.error("Lease claim not released:", {
+      transactionId,
+      error: error instanceof Error ? error.name : "unknown",
+    });
+  }
 }
 
 type QueryResult = { data: unknown; error: unknown };

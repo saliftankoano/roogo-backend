@@ -1,6 +1,6 @@
 -- What can the public (anon) key and any signed-in user reach?
--- Read only: nothing is changed. Blocks 1 to 6 and 8 read the catalog only;
--- block 7 reads payment and lease ids, no personal data. Run each block
+-- Read only: nothing is changed. Every block reads the catalog only, except
+-- block 7, which reads payment and lease ids (no personal data). Run each block
 -- in the Supabase SQL editor.
 
 -- 1. Tables a client role can touch while row level security is OFF. Every row
@@ -83,3 +83,23 @@ FROM pg_default_acl d
 LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
 WHERE n.nspname = 'public' OR n.nspname IS NULL
 ORDER BY 1, 3;
+
+-- 9. Column rights given to a client role one column at a time. They survive a
+--    REVOKE on the whole table, so block 1 does not show them.
+SELECT table_name, grantee, privilege_type,
+       string_agg(column_name, ', ' ORDER BY column_name) AS columns
+FROM information_schema.column_privileges
+WHERE table_schema = 'public'
+  AND grantee IN ('anon', 'authenticated', 'PUBLIC')
+GROUP BY 1, 2, 3
+ORDER BY 1, 2, 3;
+
+-- 10. Tables whose changes are broadcast live to connected apps.
+SELECT schemaname, tablename
+FROM pg_publication_tables
+WHERE pubname = 'supabase_realtime'
+ORDER BY 1, 2;
+
+-- 11. What the public listing view shows: its definition, to check which
+--     listing states and which owner columns anyone with the key can read.
+SELECT pg_get_viewdef('public.public_property_details'::regclass, true);

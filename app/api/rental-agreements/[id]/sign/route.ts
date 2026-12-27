@@ -161,10 +161,14 @@ export async function POST(
       updateData.status = "active";
     }
 
-    const { error: updateError } = await supabaseAdmin
+    // Only while this party has not signed yet: a double tap must not run
+    // what follows a signature twice.
+    const { data: signedRows, error: updateError } = await supabaseAdmin
       .from("rental_agreements")
       .update(updateData)
-      .eq("id", agreementId);
+      .eq("id", agreementId)
+      .is(role === "renter" ? "renter_signed_at" : "owner_signed_at", null)
+      .select("id");
 
     if (updateError) {
       console.error("Error updating agreement signature:", updateError);
@@ -177,6 +181,13 @@ export async function POST(
         );
       }
       return errorResponse("Failed to record signature", 500, req);
+    }
+    if (!signedRows?.length) {
+      return errorResponse(
+        role === "renter" ? "Renter already signed" : "Owner already signed",
+        409,
+        req,
+      );
     }
 
     // Generate rent schedule rows (one per month for the lease term) when agreement becomes active. Daily rentals have no schedule.

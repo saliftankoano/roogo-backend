@@ -1,3 +1,4 @@
+import { captureServerEvent } from "@/lib/posthog-server";
 import { resolvePawaPayConfig } from "@/lib/pawapay-config";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { mapPawaPayPayoutStatus } from "@/lib/owner-wallet";
@@ -41,6 +42,8 @@ function formatPawaPayMetadata(
   return formatted;
 }
 
+const PAYOUT_REQUEST_TIMEOUT_MS = 20_000;
+
 export async function initiatePawaPayPayout(
   params: InitiatePawaPayPayoutParams,
 ): Promise<InitiatePawaPayPayoutResult> {
@@ -71,14 +74,28 @@ export async function initiatePawaPayPayout(
     metadata: formattedMetadata,
   };
 
-  const response = await fetch(`${config.url}/v2/payouts`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${config.token}`,
-    },
-    body: JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${config.url}/v2/payouts`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${config.token}`,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(PAYOUT_REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    // No answer is not a refusal: the payout may have left. It stays in
+    // progress until PawaPay's callback or the reconcile job settles it.
+    return {
+      pawaPayStatus: "PROCESSING",
+      payload: {
+        message: "No answer from PawaPay",
+        error: error instanceof Error ? error.name : "unknown",
+      },
+    };
+  }
 
   const responseText = await response.text();
   let result: Record<string, unknown>;
@@ -170,6 +187,21 @@ export async function updateDepositRefundFromPawaPayStatus(
 
   if (error) throw error;
 
+  if (refund && FAILED_REFUND_STATUSES.has(status)) {
+    // The hold already reads "refunded": without this nobody learns that the
+    // tenant's deposit did not arrive.
+    console.error("Deposit refund failed, tenant not paid:", {
+      refundId,
+      holdId: (refund as { hold_id?: string }).hold_id,
+      status,
+    });
+    await captureServerEvent("system", "deposit_refund_failed", {
+      refund_id: refundId,
+      hold_id: (refund as { hold_id?: string }).hold_id ?? null,
+      status,
+    }).catch(() => {});
+  }
+
   return {
     updated: Boolean(refund),
     status,
@@ -184,6 +216,7 @@ async function fetchPawaPayPayoutStatus(
   try {
     const response = await fetch(`${config.url}/v2/payouts/${encodeURIComponent(payoutId)}`, {
       headers: { Authorization: `Bearer ${config.token}` },
+      signal: AbortSignal.timeout(PAYOUT_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) return null;
     return (await response.json()) as Record<string, unknown>;

@@ -1,3 +1,4 @@
+import { userRowCan } from "@/lib/staff-access-server";
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -42,11 +43,14 @@ export async function GET(
     // Get user type for admin bypass
     const { data: userRecord } = await supabaseAdmin
       .from("users")
-      .select("user_type")
+      .select("user_type, staff_level")
       .eq("id", userId)
       .maybeSingle();
 
-    const isAdmin = ["staff", "founder", "admin"].includes(userRecord?.user_type || "");
+    // Applicants' phones and payment rows: staff levels that handle applications.
+    const isAdmin =
+      ["staff", "founder"].includes(userRecord?.user_type || "") &&
+      userRowCan(userRecord, "applications.manage");
 
     if (!isAdmin) {
       // Verify the requesting user owns this property

@@ -380,59 +380,6 @@ export type Transaction = {
   metadata?: Record<string, unknown>;
 };
 
-export async function fetchTransactionsByPropertyId(
-  propertyId: string,
-  paymentId?: string | null,
-  transactionId?: string | null,
-): Promise<Transaction[]> {
-  // Try multiple ways to find the transaction
-  const queries = [];
-
-  // 1. Find by property_id
-  queries.push(
-    supabase.from("transactions").select("*").eq("property_id", propertyId),
-  );
-
-  // 2. Find by payment_id (deposit_id)
-  if (paymentId) {
-    queries.push(
-      supabase.from("transactions").select("*").eq("deposit_id", paymentId),
-    );
-  }
-
-  // 3. Find by transaction_id (primary key)
-  if (transactionId) {
-    queries.push(
-      supabase.from("transactions").select("*").eq("id", transactionId),
-    );
-  }
-
-  const results = await Promise.all(queries);
-  const allTransactions: Transaction[] = [];
-  const seenIds = new Set<string>();
-
-  results.forEach((res) => {
-    if (!res.error && res.data) {
-      (res.data as Transaction[]).forEach((tx) => {
-        if (!seenIds.has(tx.id)) {
-          seenIds.add(tx.id);
-          allTransactions.push(tx);
-        }
-      });
-    } else if (res.error) {
-      console.error("Error in transaction query:", res.error);
-    }
-  });
-
-  // Sort by created_at descending
-  allTransactions.sort(
-    (a, b) =>
-      new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-  );
-
-  return allTransactions;
-}
-
 export const properties: Property[] = [
   {
     id: "1",

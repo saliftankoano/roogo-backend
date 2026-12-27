@@ -539,7 +539,6 @@ export async function POST(req: Request) {
       httpStatus: response.status,
       ok: response.ok,
       depositId,
-      result: JSON.stringify(result).slice(0, 500),
     });
 
     if (!response.ok) {

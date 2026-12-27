@@ -1,4 +1,8 @@
-import { claimLeaseForPayment, transactionLeaseClaims } from "@/lib/lease-claim";
+import {
+  claimLeaseForPayment,
+  releaseLeaseClaim,
+  transactionLeaseClaims,
+} from "@/lib/lease-claim";
 import { addHours } from "date-fns";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
@@ -381,14 +385,15 @@ async function createDailyAgreementForRequest(
 
   // The callback and the payer's status checks arrive together: only the one
   // that takes the payment writes the lease, the others are asked again.
-  if (
-    !(await claimLeaseForPayment(
-      transactionLeaseClaims(supabaseAdmin),
-      transactionId,
-    ))
-  ) {
-    const winner = await findDailyAgreementForPayment(transactionId);
-    if (winner) return winner;
+  const claims = transactionLeaseClaims(supabaseAdmin);
+  const claim = await claimLeaseForPayment(claims, transactionId);
+  if (!claim) {
+    // The other request is writing the lease right now: give it a moment.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const winner = await findDailyAgreementForPayment(transactionId);
+      if (winner) return winner;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
     throw new Error("Daily lease is being created by another request");
   }
 
@@ -417,6 +422,7 @@ async function createDailyAgreementForRequest(
     .single();
 
   if (agreementError) {
+    await releaseLeaseClaim(claims, transactionId, claim);
     if (agreementError.code === "23505") {
       const winner = await findDailyAgreementForPayment(transactionId);
       if (winner) return winner;

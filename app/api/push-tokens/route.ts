@@ -1,7 +1,11 @@
 import { cors, corsOptions } from "@/lib/api-helpers";
 import { NextResponse } from "next/server";
 import { verifyToken } from "@clerk/backend";
-import { getSupabaseClient, getUserByClerkId } from "@/lib/user-sync";
+import {
+  getOrSyncUserByClerkId,
+  getSupabaseClient,
+  getUserByClerkId,
+} from "@/lib/user-sync";
 import { resolveClerkId } from "@/lib/request-auth";
 
 export async function OPTIONS(req: Request) {
@@ -38,8 +42,10 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Get User from Supabase
-    const user = await getUserByClerkId(clerkUserId);
+    // 2. Get User from Supabase. A brand new account can arrive here before
+    // Clerk's webhook has created its row: create it on first contact, or the
+    // phone stays linked to whoever used it before.
+    const user = await getOrSyncUserByClerkId(clerkUserId);
     if (!user) {
       return cors(
         NextResponse.json({ error: "User not found" }, { status: 404 })

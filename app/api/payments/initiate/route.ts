@@ -592,7 +592,8 @@ export async function POST(req: Request) {
         user_id: user.id,
         property_id: resolvedPropertyId,
         payer_phone: formattedPhone,
-        otp_code: preAuthorisationCode || null,
+        // The operator's one-time code goes to PawaPay only; it is not kept.
+        otp_code: null,
         metadata: resolvedMetadata,
       })
       .select("id")
@@ -749,7 +750,6 @@ export async function POST(req: Request) {
       depositId,
       pawaPayStatus: result.status,
       resultKeys: Object.keys(result),
-      result: JSON.stringify(result).slice(0, 500),
     });
 
     if (!response.ok) {

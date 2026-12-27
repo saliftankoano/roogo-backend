@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { cors, errorResponse } from "@/lib/api-helpers";
-import { getAuthenticatedUser, isStaffOrFounder } from "@/lib/api-auth";
+import {
+  getAuthenticatedUser,
+  isStaffOrFounder,
+  userCan,
+} from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
   canRespondToPropertyRequest,
@@ -17,7 +21,7 @@ export async function requestActor(req: Request, staffOnly = false) {
     };
   if (
     staffOnly
-      ? !isStaffOrFounder(user)
+      ? !(isStaffOrFounder(user) && userCan(user, "listings.write"))
       : !isStaffOrFounder(user) && !canRespondToPropertyRequest(user.user_type)
   ) {
     return {

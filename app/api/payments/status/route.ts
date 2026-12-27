@@ -465,7 +465,7 @@ export async function POST(req: Request) {
       httpStatus: response.status,
       ok: response.ok,
       resultType: Array.isArray(result) ? "array" : typeof result,
-      result: JSON.stringify(result).slice(0, 500),
+      pawaPayStatus: (result as { status?: unknown })?.status ?? null,
     });
 
     const reconcileNotFound = async () => {
@@ -592,7 +592,7 @@ export async function POST(req: Request) {
     if (!response.ok) {
       // HTTP errors describe the lookup, not the deposit. In particular, an
       // upstream 404 is not the successful v2 { status: "NOT_FOUND" } result.
-      log("pawapay-error", { depositId, httpStatus: response.status, result });
+      log("pawapay-error", { depositId, httpStatus: response.status });
       const failure = extractPaymentFailure(result);
       return cors(
         NextResponse.json(

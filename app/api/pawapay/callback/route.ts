@@ -381,7 +381,11 @@ export async function POST(req: Request) {
             failure_code: dbStatus === "failed" ? failure.code : null,
             failure_reason:
               dbStatus === "failed" ? failure.providerMessage : null,
-            metadata: { ...(transaction.metadata || {}), ...data },
+            // A repeated callback changes nothing: it must not write an older
+            // copy of the metadata over what the server added since.
+            ...(dbStatus === transaction.status
+              ? {}
+              : { metadata: { ...(transaction.metadata || {}), ...data } }),
             updated_at: new Date().toISOString(),
           })
           .eq("deposit_id", transactionId)

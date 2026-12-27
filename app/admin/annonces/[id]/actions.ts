@@ -26,6 +26,7 @@ async function refreshTransactionStatus(tx: Transaction) {
         "Content-Type": "application/json",
         Authorization: `Bearer ${pawaToken}`,
       },
+      signal: AbortSignal.timeout(8_000),
     });
 
     const result = await response.json();
@@ -35,25 +36,15 @@ async function refreshTransactionStatus(tx: Transaction) {
     const statusData = result.data || (Array.isArray(result) ? result[0] : result);
     const status = statusData?.status || statusData?.depositStatus || result?.status;
 
+    // Shown, never stored: the callback and the payer's own status check are
+    // the only writers, because they also deliver what was paid for.
     if (status && status !== "FOUND") {
-      let dbStatus = "pending";
-      if (status === "COMPLETED" || status === "ACCEPTED") dbStatus = "completed";
-      if (status === "FAILED" || status === "CANCELLED" || status === "REJECTED") dbStatus = "failed";
-      if (status === "REFUNDED") dbStatus = "refunded";
-
-      if (dbStatus !== tx.status && dbStatus !== "pending") {
-        const { data: updatedTx } = await supabaseAdmin
-          .from("transactions")
-          .update({
-            status: dbStatus,
-            metadata: statusData,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", tx.id)
-          .select()
-          .single();
-        
-        return (updatedTx as Transaction) || tx;
+      let liveStatus: string | null = null;
+      if (status === "COMPLETED") liveStatus = "completed";
+      if (status === "FAILED" || status === "CANCELLED" || status === "REJECTED") liveStatus = "failed";
+      if (status === "REFUNDED") liveStatus = "refunded";
+      if (liveStatus && liveStatus !== tx.status) {
+        return { ...tx, status: liveStatus } as Transaction;
       }
     }
   } catch (error) {
