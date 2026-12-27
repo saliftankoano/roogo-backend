@@ -80,6 +80,32 @@ export async function POST(req: Request) {
     return errorResponse("slotId is required", 400, req);
   }
 
+  // The visit must exist, be still to come and have a place left.
+  const { data: slot, error: slotError } = await supabaseAdmin
+    .from("open_house_slots")
+    .select("id, date, capacity")
+    .eq("id", slotId)
+    .maybeSingle();
+  if (slotError) {
+    console.error("Error reading open house slot:", slotError.code);
+    return errorResponse("Failed to book open house slot", 500, req);
+  }
+  if (!slot) return errorResponse("Créneau introuvable.", 404, req);
+  const today = new Date().toISOString().slice(0, 10);
+  if (typeof slot.date === "string" && slot.date.slice(0, 10) < today) {
+    return errorResponse("Ce créneau est déjà passé.", 409, req);
+  }
+  const capacity = Number(slot.capacity);
+  if (Number.isFinite(capacity) && capacity > 0) {
+    const { count, error: countError } = await supabaseAdmin
+      .from("open_house_bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("slot_id", slotId);
+    if (!countError && (count ?? 0) >= capacity) {
+      return errorResponse("Ce créneau est complet.", 409, req);
+    }
+  }
+
   const { error } = await supabaseAdmin.from("open_house_bookings").insert({
     slot_id: slotId,
     user_id: clerkUserId,

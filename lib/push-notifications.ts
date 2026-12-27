@@ -90,7 +90,14 @@ export async function sendExpoPushNotificationsWithResult(
     }
 
     const result = await response.json();
-    console.log("Expo Push API response:", JSON.stringify(result, null, 2));
+    // Statuses only: the full answer can carry device push tokens.
+    const tickets = Array.isArray(result?.data) ? result.data : [];
+    console.log("Expo Push API response:", {
+      tickets: tickets.length,
+      errors: tickets.filter(
+        (ticket: { status?: string }) => ticket?.status === "error",
+      ).length,
+    });
     return {
       accepted: isExpoPushResponseAccepted(result),
       outcome: isExpoPushResponseAccepted(result)

@@ -89,7 +89,8 @@ export async function GET(
     // 4. Fetch transactions for this property
     const { data: transactions, error: txError } = await supabase
       .from("transactions")
-      .select("*")
+      // What the payment list shows, nothing about who paid or from which number.
+      .select("id, type, amount, currency, status, provider, created_at")
       .eq("property_id", propertyId)
       .order("created_at", { ascending: false });
 
@@ -103,11 +104,7 @@ export async function GET(
     return cors(
       NextResponse.json({
         success: true,
-        // The payer's one-time operator code is never sent back out.
-        transactions: (transactions || []).map((row) => ({
-          ...row,
-          otp_code: undefined,
-        })),
+        transactions: transactions || [],
       })
     );
   } catch (error: unknown) {

@@ -26,6 +26,14 @@ interface HistoryProperty {
 /**
  * GET /api/views/history - Get user's view history
  */
+const INTERNAL_PROPERTY_FIELDS = [
+  "lock_payment_deposit_id",
+  "payment_id",
+  "transaction_id",
+  "rejection_reason",
+  "admin_notes",
+];
+
 export async function GET() {
   try {
     const { userId: clerkId } = await auth();
@@ -77,6 +85,10 @@ export async function GET() {
 
     for (const item of data || []) {
       const propId = (item.property as unknown as HistoryProperty)?.id;
+      // Only listings that are public today, and none of their payment fields.
+      const raw = item.property as unknown as Record<string, unknown> | null;
+      if (!raw || raw.status !== "en_ligne") continue;
+      for (const key of INTERNAL_PROPERTY_FIELDS) delete raw[key];
       if (propId && !seenProps.has(propId)) {
         seenProps.add(propId);
         // Transform image structure

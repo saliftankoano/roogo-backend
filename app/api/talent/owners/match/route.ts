@@ -1,3 +1,4 @@
+import { checkRateLimit, publicFormLimiter } from "@/lib/rate-limit";
 import { NextResponse } from "next/server";
 import { resolveClerkId } from "@/lib/request-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -8,6 +9,19 @@ export async function GET(req: Request) {
     const clerkId = await resolveClerkId(req);
     if (!clerkId) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
+
+    // A phone number in, "is this an owner" out: limited per account so it
+    // cannot be used to test numbers in bulk.
+    const { success: allowed, headers: rateHeaders } = await checkRateLimit(
+      publicFormLimiter,
+      `owner-match:${clerkId}`,
+    );
+    if (!allowed) {
+      return NextResponse.json(
+        { success: false, error: "Trop de vérifications. Réessayez plus tard." },
+        { status: 429, headers: rateHeaders },
+      );
     }
 
     const { searchParams } = new URL(req.url);
