@@ -315,6 +315,11 @@ export async function POST(req: Request) {
       );
     }
 
+    // Creating a listing for someone else is listing work: it needs the staff
+    // level that may edit listings.
+    if (isStaffOrFounder && !userRowCan(user, "listings.write")) {
+      return errorResponse("Forbidden", 403, req);
+    }
     if (!isStaffOrFounder && virtualTourUrl) {
       return errorResponse(
         "Seuls les membres du staff peuvent ajouter une visite virtuelle",

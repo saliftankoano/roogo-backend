@@ -170,11 +170,13 @@ export default function OpenHouseSlotManager({
     if (!confirm("Êtes-vous sûr de vouloir supprimer ce créneau ?")) return;
 
     try {
-      const { error } = await supabase
-        .from("open_house_slots")
-        .delete()
-        .eq("id", id);
-      if (error) throw error;
+      const response = await fetch(
+        `/api/admin/open-house-slots?id=${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+      }
       fetchSlots();
     } catch (error) {
       console.error("Error deleting slot:", error);

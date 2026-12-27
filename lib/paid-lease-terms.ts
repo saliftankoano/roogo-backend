@@ -112,6 +112,7 @@ const SERVER_PAYMENT_KEYS = new Set([
   "propertyLockFinalizedAt",
   "propertyLockConflict",
   "propertyLockConflictAt",
+  "leaseClaimedAt",
 ]);
 
 /**
@@ -125,6 +126,37 @@ export function clientLockMetadata(
     Object.entries(metadata ?? {}).filter(
       ([key]) => !SERVER_PAYMENT_KEYS.has(key),
     ),
+  );
+}
+
+/** Written by the server when a referral code was really applied. */
+const REFERRAL_KEYS = new Set([
+  "referralCode",
+  "referralProfileId",
+  "originalAmount",
+  "discountAmount",
+  "paidAmount",
+  "referralOriginalAmount",
+  "referralDiscountAmount",
+  "referralPaidAmount",
+  "referralCommissionAmount",
+]);
+
+/**
+ * What any payment request may note on its transaction. Referral keys become a
+ * commission later, so only the server writes them, after checking the code.
+ * A move-in payment also loses the keys that become a lease.
+ */
+export function clientPaymentMetadata(
+  metadata: Record<string, unknown> | null | undefined,
+  transactionType: string,
+): Record<string, unknown> {
+  const kept =
+    transactionType === "property_lock"
+      ? clientLockMetadata(metadata)
+      : (metadata ?? {});
+  return Object.fromEntries(
+    Object.entries(kept).filter(([key]) => !REFERRAL_KEYS.has(key)),
   );
 }
 

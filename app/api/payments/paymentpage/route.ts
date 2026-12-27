@@ -10,7 +10,7 @@ import { cors, corsOptions, safeError, errorResponse } from "@/lib/api-helpers";
 import { checkRateLimit, paymentLimiter } from "@/lib/rate-limit";
 import { z } from "zod";
 import { captureServerEvent } from "@/lib/posthog-server";
-import { clientLockMetadata } from "@/lib/paid-lease-terms";
+import { clientPaymentMetadata } from "@/lib/paid-lease-terms";
 import { isSoldTransactionType } from "@/lib/sold-transactions";
 import { resolvePawaPayConfig } from "@/lib/pawapay-config";
 import {
@@ -190,12 +190,10 @@ export async function POST(req: Request) {
 
     const pawaPayCountry: PaymentPageCountry = requestedCountry ?? "BFA";
     let resolvedMetadata: Record<string, unknown> =
-      transactionType === "property_lock"
-        ? clientLockMetadata(metadata)
-        : metadata || {};
+      clientPaymentMetadata(metadata, transactionType);
     const supabase = getSupabaseClient();
     const normalizedReferralCode = normalizeReferralCode(
-      referralCode || resolvedMetadata.referralCode,
+      referralCode || metadata?.referralCode,
     );
 
     let resolvedAmount = amount;

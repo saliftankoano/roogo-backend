@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cors, corsOptions, errorResponse } from "@/lib/api-helpers";
-import { getAuthenticatedUser, isStaffOrFounder } from "@/lib/api-auth";
+import {
+  getAuthenticatedUser,
+  isStaffOrFounder,
+  userCan,
+} from "@/lib/api-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { validateAndDiffPendingEdit } from "@/lib/property-pending-edits";
 
@@ -19,7 +23,8 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
 
   const { id: propertyId } = await params;
 
-  const isAdmin = isStaffOrFounder(user);
+  const isAdmin =
+    isStaffOrFounder(user) && userCan(user, "pendingEdits.view");
 
   if (!isAdmin) {
     // Verify ownership
@@ -58,7 +63,8 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
   const { id: propertyId } = await params;
 
   // Verify ownership (staff bypass allowed)
-  const isAdmin = isStaffOrFounder(user);
+  const isAdmin =
+    isStaffOrFounder(user) && userCan(user, "pendingEdits.act");
   if (!isAdmin) {
     const { data: prop } = await supabaseAdmin
       .from("properties")
@@ -174,7 +180,8 @@ export async function DELETE(req: NextRequest, { params }: RouteContext) {
 
   const { id: propertyId } = await params;
 
-  const isAdmin = isStaffOrFounder(user);
+  const isAdmin =
+    isStaffOrFounder(user) && userCan(user, "pendingEdits.act");
   const deleteQuery = supabaseAdmin
     .from("property_pending_edits")
     .delete()

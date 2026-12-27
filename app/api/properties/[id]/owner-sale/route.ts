@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { cors, corsOptions, errorResponse } from "@/lib/api-helpers";
-import { getAuthenticatedUser, isStaffOrFounder } from "@/lib/api-auth";
+import {
+  getAuthenticatedUser,
+  isStaffOrFounder,
+  userCan,
+} from "@/lib/api-auth";
 import { getOwnerSalePayout } from "@/lib/sale-mandate";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
@@ -22,7 +26,9 @@ export async function GET(
     if (!user) return errorResponse("Unauthorized", 401, req);
     const { id } = await params;
 
-    if (!isStaffOrFounder(user)) {
+    // Staff see the seller's private price only at the level that may read
+    // sale discussions; below it they are treated like anyone else.
+    if (!(isStaffOrFounder(user) && userCan(user, "saleChat.view"))) {
       const { data: owned, error } = await supabaseAdmin
         .from("properties")
         .select("id")

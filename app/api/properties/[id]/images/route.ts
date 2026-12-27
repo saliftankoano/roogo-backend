@@ -1,7 +1,11 @@
 import { cors, corsOptions } from "@/lib/api-helpers";
 import { NextResponse } from "next/server";
 import { getSupabaseClient } from "@/lib/user-sync";
-import { getAuthenticatedUser, isStaffOrFounder } from "@/lib/api-auth";
+import {
+  getAuthenticatedUser,
+  isStaffOrFounder,
+  userCan,
+} from "@/lib/api-auth";
 import { listingObjectPath } from "@/lib/listing-photo-url";
 
 /**
@@ -58,7 +62,10 @@ export async function POST(
       );
     }
 
-    if (!isStaffOrFounder(user) && property.agent_id !== user.id) {
+    if (
+      !(isStaffOrFounder(user) && userCan(user, "listings.write")) &&
+      property.agent_id !== user.id
+    ) {
       return cors(json({ error: "Forbidden" }, 403));
     }
 
@@ -163,7 +170,10 @@ export async function DELETE(
       return cors(json({ error: "Property not found" }, 404));
     }
 
-    if (!isStaffOrFounder(user) && property.agent_id !== user.id) {
+    if (
+      !(isStaffOrFounder(user) && userCan(user, "listings.write")) &&
+      property.agent_id !== user.id
+    ) {
       return cors(json({ error: "Forbidden" }, 403));
     }
 
@@ -280,7 +290,10 @@ export async function PATCH(
       return cors(json({ error: "Property not found" }, 404));
     }
 
-    if (!isStaffOrFounder(user) && property.agent_id !== user.id) {
+    if (
+      !(isStaffOrFounder(user) && userCan(user, "listings.write")) &&
+      property.agent_id !== user.id
+    ) {
       return cors(json({ error: "Forbidden" }, 403));
     }
 

@@ -12,7 +12,7 @@ import { checkRateLimit, paymentLimiter } from "@/lib/rate-limit";
 import { BOOST_DURATION_DAYS } from "@/lib/constants";
 import { captureServerEvent } from "@/lib/posthog-server";
 import { getMoveInPaymentBreakdown } from "@/lib/move-in-payment";
-import { clientLockMetadata } from "@/lib/paid-lease-terms";
+import { clientPaymentMetadata } from "@/lib/paid-lease-terms";
 import { isSoldTransactionType } from "@/lib/sold-transactions";
 import { resolvePawaPayConfig } from "@/lib/pawapay-config";
 import {
@@ -240,9 +240,7 @@ export async function POST(req: Request) {
     let resolvedAmount = amount;
     let resolvedPropertyId = propertyId || null;
     let resolvedMetadata: Record<string, unknown> =
-      transactionType === "property_lock"
-        ? clientLockMetadata(metadata)
-        : metadata || {};
+      clientPaymentMetadata(metadata, transactionType);
     let appliedReferral = null as ReturnType<
       typeof applyReferralToQuote
     > | null;

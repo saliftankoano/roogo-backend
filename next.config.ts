@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 // Sent with every response. The policy only covers what cannot break a page:
-// who may frame us, <base>, and plugins. A script policy needs a trial in
+// who may frame us and <base>. Plugins (object-src) are left alone because
+// some browsers show a PDF through one, and we preview contracts in a frame. A script policy needs a trial in
 // report-only mode first (Clerk, PostHog and Meta load their own scripts).
 const SECURITY_HEADERS = [
   { key: "Strict-Transport-Security", value: "max-age=63072000" },
@@ -10,7 +11,7 @@ const SECURITY_HEADERS = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
     key: "Content-Security-Policy",
-    value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
+    value: "frame-ancestors 'self'; base-uri 'self'",
   },
 ];
 

@@ -100,11 +100,45 @@ BEGIN
     WHERE transaction_id IS NOT NULL
     GROUP BY transaction_id HAVING count(*) > 1
   ) THEN
-    RAISE NOTICE '122: some payments already have several leases, unique index not created';
+    RAISE WARNING '122: some payments already have several leases, unique index NOT created. Run block 7 of supabase/audits/client_access_audit.sql, settle the duplicates, then run this migration again';
   ELSE
     CREATE UNIQUE INDEX IF NOT EXISTS rental_agreements_one_per_transaction
       ON public.rental_agreements (transaction_id)
       WHERE transaction_id IS NOT NULL;
+  END IF;
+END;
+$$;
+
+-- 5. One deposit hold per payment ---------------------------------------------
+-- A hold is paid back to the tenant: two holds on one payment would pay twice.
+DO $$
+BEGIN
+  IF to_regclass('public.deposit_holds') IS NULL THEN
+    RETURN;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.deposit_holds
+    WHERE source_transaction_id IS NOT NULL
+    GROUP BY source_transaction_id HAVING count(*) > 1
+  ) THEN
+    RAISE WARNING '122: some payments already have several deposit holds, unique index NOT created. Run block 7 of supabase/audits/client_access_audit.sql, settle the duplicates, then run this migration again';
+  ELSE
+    CREATE UNIQUE INDEX IF NOT EXISTS deposit_holds_one_per_payment
+      ON public.deposit_holds (source_transaction_id)
+      WHERE source_transaction_id IS NOT NULL;
+  END IF;
+END;
+$$;
+
+-- 6. The owner wallet view obeys the caller's rights again ---------------------
+-- 020 set this, then 021 dropped and recreated the view without it. Only the
+-- server reads the view.
+DO $$
+BEGIN
+  IF to_regclass('public.owner_wallet_summary') IS NOT NULL THEN
+    ALTER VIEW public.owner_wallet_summary SET (security_invoker = true);
+    REVOKE ALL ON public.owner_wallet_summary FROM PUBLIC, anon, authenticated;
+    GRANT SELECT ON public.owner_wallet_summary TO service_role;
   END IF;
 END;
 $$;

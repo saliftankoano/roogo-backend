@@ -1,5 +1,6 @@
 -- What can the public (anon) key and any signed-in user reach?
--- Read only: SELECTs on the catalog, no data is read or changed. Run each block
+-- Read only: nothing is changed. Blocks 1 to 6 and 8 read the catalog only;
+-- block 7 reads payment and lease ids, no personal data. Run each block
 -- in the Supabase SQL editor.
 
 -- 1. Tables a client role can touch while row level security is OFF. Every row
@@ -43,7 +44,8 @@ JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relkind = 'v'
   AND NOT coalesce('security_invoker=true' = ANY (c.reloptions)
     OR 'security_invoker=on' = ANY (c.reloptions), false)
-  AND has_table_privilege('anon', c.oid, 'SELECT')
+  AND (has_table_privilege('anon', c.oid, 'SELECT')
+    OR has_table_privilege('authenticated', c.oid, 'SELECT'))
 ORDER BY 1;
 
 -- 5. Storage buckets and whether anyone can read them by address.
@@ -56,3 +58,28 @@ SELECT policyname, roles, cmd, qual, with_check
 FROM pg_policies
 WHERE schemaname = 'storage' AND tablename = 'objects'
 ORDER BY policyname;
+
+-- 7. Payments that already carry more than one lease or more than one deposit
+--    hold. Expected: no rows. Migration 122 skips its unique indexes while any
+--    row shows here.
+SELECT 'lease' AS kind, transaction_id AS payment, count(*) AS copies,
+       array_agg(id ORDER BY created_at) AS ids
+FROM public.rental_agreements
+WHERE transaction_id IS NOT NULL
+GROUP BY transaction_id HAVING count(*) > 1
+UNION ALL
+SELECT 'deposit hold', source_transaction_id, count(*),
+       array_agg(id ORDER BY created_at)
+FROM public.deposit_holds
+WHERE source_transaction_id IS NOT NULL
+GROUP BY source_transaction_id HAVING count(*) > 1;
+
+-- 8. Rights that every NEW table or function receives automatically. A client
+--    role listed here means the next migration is open until it says otherwise.
+SELECT pg_get_userbyid(d.defaclrole) AS created_by,
+       coalesce(n.nspname, '(any schema)') AS schema,
+       d.defaclobjtype AS kind, d.defaclacl AS rights
+FROM pg_default_acl d
+LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+WHERE n.nspname = 'public' OR n.nspname IS NULL
+ORDER BY 1, 3;

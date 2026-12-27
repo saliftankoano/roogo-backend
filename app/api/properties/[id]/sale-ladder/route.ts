@@ -16,7 +16,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const user = await getStaffOrFounder(req);
+    const user = await getStaffOrFounder(req, "saleChat.view");
     if (!user) return errorResponse("Forbidden", 403, req);
     const { id } = await params;
     const ladder = await getStaffSaleLadder(id);

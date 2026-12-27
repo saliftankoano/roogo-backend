@@ -2,6 +2,7 @@ import { cors, corsOptions } from "@/lib/api-helpers";
 import { NextResponse } from "next/server";
 import { verifyToken } from "@clerk/backend";
 import { getSupabaseClient, getUserByClerkId } from "@/lib/user-sync";
+import { userRowCan } from "@/lib/staff-access-server";
 
 /**
  * @description Handle OPTIONS request for CORS
@@ -73,7 +74,13 @@ export async function GET(
 
     // Only the agent/owner can see the transactions for their property
     // (Or staff members)
-    if (property.agent_id !== user.id && user.user_type !== "staff") {
+    if (
+      property.agent_id !== user.id &&
+      !(
+        ["staff", "founder"].includes(user.user_type) &&
+        userRowCan(user, "finances.view")
+      )
+    ) {
       return cors(
         NextResponse.json({ error: "Forbidden: Not your property" }, { status: 403 })
       );
@@ -96,7 +103,11 @@ export async function GET(
     return cors(
       NextResponse.json({
         success: true,
-        transactions: transactions || [],
+        // The payer's one-time operator code is never sent back out.
+        transactions: (transactions || []).map((row) => ({
+          ...row,
+          otp_code: undefined,
+        })),
       })
     );
   } catch (error: unknown) {

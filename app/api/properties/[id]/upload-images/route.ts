@@ -2,7 +2,11 @@ import { cors, corsOptions } from "@/lib/api-helpers";
 import { NextResponse } from "next/server";
 import { getSupabaseClient } from "@/lib/user-sync";
 import { captureServerEvent } from "@/lib/posthog-server";
-import { getAuthenticatedUser, isStaffOrFounder } from "@/lib/api-auth";
+import {
+  getAuthenticatedUser,
+  isStaffOrFounder,
+  userCan,
+} from "@/lib/api-auth";
 import { MAX_LISTING_PHOTOS } from "@/lib/validations";
 import {
   createPublicListingImagePath,
@@ -75,7 +79,10 @@ export async function POST(
       );
     }
 
-    if (!isStaffOrFounder(user) && property.agent_id !== user.id) {
+    if (
+      !(isStaffOrFounder(user) && userCan(user, "listings.write")) &&
+      property.agent_id !== user.id
+    ) {
       return cors(json({ error: "Forbidden" }, 403));
     }
 

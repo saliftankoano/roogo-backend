@@ -33,7 +33,10 @@ export async function POST(req: Request) {
     }
 
     const body = await req.text();
-    const webhookSecret = process.env.CLERK_WEBHOOK_SECRET;
+    // Both names are in use across our docs and environments.
+    const webhookSecret =
+      process.env.CLERK_WEBHOOK_SECRET ||
+      process.env.CLERK_WEBHOOK_SIGNING_SECRET;
     if (!webhookSecret) {
       return NextResponse.json(
         { error: "Webhook secret not configured" },
