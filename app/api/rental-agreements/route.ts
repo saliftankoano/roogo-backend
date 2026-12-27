@@ -88,7 +88,19 @@ async function repairMoveInSchedules(agreementId: string, transactionId: string)
       .from("rent_schedules")
       .select("id", { count: "exact", head: true })
       .eq("agreement_id", agreementId);
-    if (countError || (count ?? 0) > 0) return;
+    if (countError) return;
+    if ((count ?? 0) > 0) {
+      // The rows exist; make sure the months paid at move-in were credited.
+      // One credit per schedule is a database rule, so repeating is safe.
+      const { data: paidRows } = await supabaseAdmin
+        .from("rent_schedules")
+        .select("id")
+        .eq("agreement_id", agreementId)
+        .eq("transaction_id", transactionId)
+        .eq("status", "paid");
+      await creditOwnerEarningsForSchedules((paidRows || []).map((row) => row.id));
+      return;
+    }
 
     const claims = transactionLeaseClaims(supabaseAdmin);
     const claim = await claimLeaseForPayment(claims, transactionId);
@@ -382,7 +394,7 @@ export async function POST(req: Request) {
           transaction_id: transaction.id,
           property_id: propertyId,
           reason: "daily_booking_not_confirmed",
-        });
+        }).catch(() => {});
         return errorResponse(
           "This booking could not be confirmed. Please contact support.",
           409,
@@ -405,34 +417,9 @@ export async function POST(req: Request) {
           transaction_id: transaction.id,
           property_id: propertyId,
           reason: "payment_does_not_cover_terms",
-        });
+        }).catch(() => {});
         return errorResponse(
           "This payment does not match the property anymore. Please contact support.",
-          409,
-          req,
-        );
-      }
-
-      // Two requests for the same payment must not both write a lease.
-      leaseClaim = await claimLeaseForPayment(
-        transactionLeaseClaims(supabaseAdmin),
-        transaction.id,
-      );
-      if (!leaseClaim) {
-        const { data: winner } = await supabaseAdmin
-          .from("rental_agreements")
-          .select("id")
-          .eq("transaction_id", transaction.id)
-          .limit(1)
-          .maybeSingle();
-        if (winner) {
-          return cors(
-            NextResponse.json({ success: true, agreement: { id: winner.id } }),
-            req,
-          );
-        }
-        return errorResponse(
-          "The agreement is being prepared. Please try again in a moment.",
           409,
           req,
         );
@@ -492,6 +479,34 @@ export async function POST(req: Request) {
             ),
           );
     const isDailyRenterFlow = isRenterFlow && property.period === "day";
+
+    // Two requests for the same payment must not both write a lease. Taken
+    // last, so every earlier answer leaves the payment free.
+    if (isRenterFlow && lockedTransactionId) {
+      leaseClaim = await claimLeaseForPayment(
+        transactionLeaseClaims(supabaseAdmin),
+        lockedTransactionId,
+      );
+      if (!leaseClaim) {
+        const { data: winner } = await supabaseAdmin
+          .from("rental_agreements")
+          .select("id")
+          .eq("transaction_id", lockedTransactionId)
+          .limit(1)
+          .maybeSingle();
+        if (winner) {
+          return cors(
+            NextResponse.json({ success: true, agreement: { id: winner.id } }),
+            req,
+          );
+        }
+        return errorResponse(
+          "The agreement is being prepared. Please try again in a moment.",
+          409,
+          req,
+        );
+      }
+    }
 
     // Daily renter bookings are fully consented at payment time, so both sides are auto-signed.
     // Monthly flows still start as draft and proceed through the signature workflow.

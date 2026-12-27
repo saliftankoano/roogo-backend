@@ -506,9 +506,13 @@ export async function POST(req: Request) {
     // rental free-listing success-fee path (terms gate + 50%-of-first-month fee).
     const isFreeSuccessFeeListing =
       !isSaleListing && listingPaymentMode === "free_success_fee";
-    const effectiveAddOns = isFreeSuccessFeeListing
-      ? []
-      : (parsedListingData.add_ons ?? []);
+    // Paid options exist only on a listing that paid for them (the payment is
+    // checked against these options just below), or one that staff create.
+    const paidOrStaffAddOns =
+      parsedListingData.payment_id || isStaffOrFounder
+        ? (parsedListingData.add_ons ?? [])
+        : [];
+    const effectiveAddOns = isFreeSuccessFeeListing ? [] : paidOrStaffAddOns;
     const effectiveTierId =
       listingPaymentMode === "upfront_package"
         ? (parsedListingData.tier_id ?? null)

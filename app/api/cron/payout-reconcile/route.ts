@@ -35,14 +35,14 @@ export async function GET(request: Request) {
     const [payouts, refunds] = await Promise.all([
       supabaseAdmin
         .from("owner_payouts")
-        .select("payout_id, updated_at")
+        .select("payout_id, created_at")
         .in("status", OPEN_STATUSES)
         .lt("updated_at", before)
         .order("updated_at", { ascending: true })
         .limit(BATCH_LIMIT),
       supabaseAdmin
         .from("deposit_refunds")
-        .select("refund_id, updated_at")
+        .select("refund_id, created_at")
         .in("status", OPEN_STATUSES)
         .lt("updated_at", before)
         .order("updated_at", { ascending: true })
@@ -55,12 +55,12 @@ export async function GET(request: Request) {
       ...(payouts.data || []).map((row) => ({
         kind: "owner_payout" as const,
         id: row.payout_id as string,
-        updatedAt: row.updated_at as string,
+        createdAt: row.created_at as string,
       })),
       ...(refunds.data || []).map((row) => ({
         kind: "deposit_refund" as const,
         id: row.refund_id as string,
-        updatedAt: row.updated_at as string,
+        createdAt: row.created_at as string,
       })),
     ];
 
@@ -84,7 +84,14 @@ export async function GET(request: Request) {
           continue;
         }
         summary.stillOpen += 1;
-        if (new Date(row.updatedAt).getTime() < longStuckBefore) {
+        // Move it to the back of the queue, so rows PawaPay cannot answer for
+        // never keep newer ones from being checked.
+        await supabaseAdmin
+          .from(row.kind === "owner_payout" ? "owner_payouts" : "deposit_refunds")
+          .update({ updated_at: new Date().toISOString() })
+          .eq(row.kind === "owner_payout" ? "payout_id" : "refund_id", row.id)
+          .in("status", OPEN_STATUSES);
+        if (new Date(row.createdAt).getTime() < longStuckBefore) {
           summary.longStuck += 1;
           console.error("[payout-reconcile] open for more than a day", {
             kind: row.kind,

@@ -1,3 +1,4 @@
+import { isCronRequest } from "@/lib/same-secret";
 import { NextResponse } from "next/server";
 import { processPropertyStorageCleanupQueue } from "@/lib/property-storage";
 import { processPropertyRequestFileCleanupQueue } from "@/lib/property-request-storage";
@@ -5,12 +6,7 @@ import { processPropertyRequestFileCleanupQueue } from "@/lib/property-request-s
 // Vercel cron: drains queued property storage cleanup left by DB-driven deletes.
 
 export async function GET(request: Request) {
-  const authHeader = request.headers.get("authorization");
-
-  if (
-    !process.env.CRON_SECRET ||
-    authHeader !== `Bearer ${process.env.CRON_SECRET}`
-  ) {
+  if (!isCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

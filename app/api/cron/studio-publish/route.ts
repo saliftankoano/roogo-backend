@@ -1,3 +1,4 @@
+import { isCronRequest } from "@/lib/same-secret";
 import { NextResponse } from "next/server";
 import { runPublishingWorker } from "@/lib/studio/publishing-server";
 
@@ -8,8 +9,7 @@ export const maxDuration = 300;
 // approved ("valide") whose time has come, to the Roogo Facebook Page and
 // Instagram account. Protected like the other crons by CRON_SECRET.
 export async function GET(request: Request) {
-  const authHeader = request.headers.get("authorization");
-  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

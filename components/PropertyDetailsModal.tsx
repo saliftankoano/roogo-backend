@@ -1,5 +1,6 @@
 "use client";
 
+import { trustedFacebookUrl } from "@/lib/trusted-links";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   XIcon,
@@ -418,9 +419,9 @@ export default function PropertyDetailsModal({
                                 Email
                               </a>
                             )}
-                            {property.agent.facebook_url && (
+                            {trustedFacebookUrl(property.agent.facebook_url) && (
                               <a
-                                href={property.agent.facebook_url}
+                                href={trustedFacebookUrl(property.agent.facebook_url) ?? undefined}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={trackContactClick}

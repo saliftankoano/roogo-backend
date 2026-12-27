@@ -1,3 +1,4 @@
+import { trustedFacebookUrl } from "@/lib/trusted-links";
 import { createClerkClient, verifyToken } from "@clerk/backend";
 import { NextResponse } from "next/server";
 import {
@@ -312,8 +313,12 @@ export async function POST(req: Request) {
 
     // PRIVATE
     if (companyName) privateMetadata.companyName = companyName;
-    if (professionalLink) privateMetadata.professionalLink = professionalLink;
-    if (facebookUrl) privateMetadata.facebookUrl = facebookUrl;
+    // Shown on public listings as « Voir la page Facebook »: kept only when it
+    // really goes to Facebook, otherwise it would be a link to anywhere.
+    const safeProfessionalLink = trustedFacebookUrl(professionalLink);
+    const safeFacebookUrl = trustedFacebookUrl(facebookUrl);
+    if (safeProfessionalLink) privateMetadata.professionalLink = safeProfessionalLink;
+    if (safeFacebookUrl) privateMetadata.facebookUrl = safeFacebookUrl;
     if (location) privateMetadata.location = location;
     if (sex) privateMetadata.sex = sex;
     if (dateOfBirth) privateMetadata.dateOfBirth = dateOfBirth;

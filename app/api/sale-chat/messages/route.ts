@@ -1,3 +1,4 @@
+import { isOwnStoragePath } from "@/lib/own-storage-path";
 import { userRowCan } from "@/lib/staff-access-server";
 import { NextResponse } from "next/server";
 import { cors, corsOptions, errorResponse } from "@/lib/api-helpers";
@@ -87,6 +88,9 @@ export async function POST(req: Request) {
     if (!body && attachments.length === 0) {
       return errorResponse("Message is empty", 400, req);
     }
+    if (body.length > 4000 || attachments.length > 10) {
+      return errorResponse("Message is too long", 400, req);
+    }
 
     if (messageType === "voice") {
       const isAudio = (mime: string | null) =>
@@ -101,7 +105,7 @@ export async function POST(req: Request) {
     }
 
     const invalid = attachments.find(
-      (a) => !a.storagePath.startsWith(`${user.id}/`),
+      (a) => !isOwnStoragePath(a.storagePath, user.id),
     );
     if (invalid) return errorResponse("Invalid attachment path", 400, req);
 

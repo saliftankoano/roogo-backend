@@ -1,3 +1,4 @@
+import { isCronRequest } from "@/lib/same-secret";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { fetchAllOnlineProperties } from "@/lib/data";
@@ -20,8 +21,7 @@ export const maxDuration = 300;
 const SITE = "https://www.roogobf.com";
 
 export async function GET(request: Request) {
-  const authHeader = request.headers.get("authorization");
-  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   if (!isSearchConsoleConfigured()) {

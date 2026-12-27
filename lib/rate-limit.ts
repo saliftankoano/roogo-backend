@@ -135,7 +135,7 @@ export const jobApplicationPhoneLimiter = redis
 export const jobApplicationUploadLimiter = redis
   ? new Ratelimit({
       redis,
-      limiter: Ratelimit.slidingWindow(40, "1 h"),
+      limiter: Ratelimit.slidingWindow(15, "1 h"),
       analytics: true,
       prefix: "ratelimit:job-application-upload",
     })
@@ -184,3 +184,14 @@ export async function checkRateLimit(
     return { success: true, headers };
   }
 }
+
+// 3D visit bookings need no account: one phone number can only be asked to pay
+// a few times a day, whoever sends the request and from wherever.
+export const visit3dPhoneLimiter = redis
+  ? new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(5, "1 d"),
+      analytics: true,
+      prefix: "ratelimit:visit3d-phone",
+    })
+  : null;

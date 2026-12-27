@@ -881,7 +881,7 @@ export async function POST(req: Request) {
           const meta = transaction.metadata as Record<string, unknown>;
           const scheduleId = meta?.scheduleId as string | undefined;
           if (scheduleId) {
-            await supabase
+            const { error: scheduleError } = await supabase
               .from("rent_schedules")
               .update({
                 status: "paid",
@@ -889,6 +889,20 @@ export async function POST(req: Request) {
                 paid_at: new Date().toISOString(),
               })
               .eq("id", scheduleId);
+            if (scheduleError) {
+              // The rent is paid but its month is not marked: say it loudly,
+              // support has to mark it by hand.
+              console.error("Paid rent not recorded on its schedule:", {
+                transactionId: transaction.id,
+                scheduleId,
+                code: scheduleError.code,
+              });
+              await captureServerEvent(
+                "system",
+                "rent_paid_schedule_not_updated",
+                { transaction_id: transaction.id, schedule_id: scheduleId },
+              ).catch(() => {});
+            }
 
             await creditOwnerEarningForSchedule(scheduleId);
             await notifyOwnerRentReceivedForSchedule(scheduleId);

@@ -1,5 +1,6 @@
 "use client";
 
+import { trustedFacebookUrl } from "@/lib/trusted-links";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -751,12 +752,12 @@ export function PropertyDetailClient({
                           <span className="font-bold text-primary">{listing.agent.company_name}</span>
                         </div>
                       )}
-                      {listing.agent.facebook_url && (
+                      {trustedFacebookUrl(listing.agent.facebook_url) && (
                         <div className="flex items-center gap-3 text-sm">
                           <div className="w-8 h-8 rounded-lg bg-neutral-50 flex items-center justify-center text-blue-600">
                             <FacebookLogoIcon size={16} weight="fill" />
                           </div>
-                          <a href={listing.agent.facebook_url} target="_blank" rel="noopener noreferrer"
+                          <a href={trustedFacebookUrl(listing.agent.facebook_url) ?? undefined} target="_blank" rel="noopener noreferrer"
                             className="font-medium text-blue-600 hover:underline">
                             Voir la page Facebook
                           </a>
