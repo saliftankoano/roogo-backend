@@ -8,7 +8,7 @@
 
 import type { PropertyLabels, PropertyRow } from "./property-context";
 
-export const PUBLICATION_STATUSES = ["a_faire", "a_valider", "valide", "publie", "echec"] as const;
+export const PUBLICATION_STATUSES = ["a_faire", "a_valider", "valide", "publie", "echec", "refuse"] as const;
 export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
 
 export const STATUS_LABELS: Record<PublicationStatus, string> = {
@@ -17,6 +17,7 @@ export const STATUS_LABELS: Record<PublicationStatus, string> = {
   valide: "Validé",
   publie: "Publié",
   echec: "Échec",
+  refuse: "Refusé",
 };
 
 export const MEDIA_TYPES = ["video", "image", "carousel", "text"] as const;
@@ -61,11 +62,12 @@ export function isMediaType(value: unknown): value is MediaType {
 
 /**
  * Who may move a post from one status to another by hand. "publie" is only
- * ever set by the worker; "echec" only by the worker.
+ * ever set by the worker; "echec" only by the worker. "refuse" has its own
+ * two moves (canReject, canUnreject).
  */
 export function canChangeStatus(role: Role, from: PublicationStatus, to: PublicationStatus): boolean {
   if (from === to) return false;
-  if (from === "publie") return false;
+  if (from === "publie" || from === "refuse" || to === "refuse") return false;
   if (to === "publie" || to === "echec") return false;
   // Only a founder gives the written OK.
   if (to === "valide") {
@@ -629,7 +631,7 @@ export const STALE_CLAIM_MINUTES = 15;
 // ---------------------------------------------------------------------------
 
 /** What the video card and the stepper show. Derived, never stored. */
-export type PublicationStage = "pret" | "renvoye" | "propose" | "programme" | "publie" | "echec";
+export type PublicationStage = "pret" | "renvoye" | "propose" | "programme" | "publie" | "echec" | "refuse";
 
 export function publicationStage(
   post: { status: PublicationStatus; returnedAt?: string | null } | null | undefined,
@@ -646,6 +648,8 @@ export function publicationStage(
       return "publie";
     case "echec":
       return "echec";
+    case "refuse":
+      return "refuse";
   }
 }
 
@@ -655,7 +659,7 @@ export function publicationStage(
  * once validated, steps 0 to 2 are done and "Publiée" is next.
  */
 export function stageStep(stage: PublicationStage): number {
-  return { pret: 1, renvoye: 1, propose: 1, programme: 3, echec: 3, publie: 3 }[stage];
+  return { pret: 1, renvoye: 1, propose: 1, refuse: 1, programme: 3, echec: 3, publie: 3 }[stage];
 }
 
 export function stageLabel(stage: PublicationStage, role: Role): string {
@@ -666,6 +670,7 @@ export function stageLabel(stage: PublicationStage, role: Role): string {
     programme: "Programmée",
     publie: "Publiée",
     echec: "Échec de publication",
+    refuse: "Refusée",
   }[stage];
 }
 
@@ -674,11 +679,31 @@ export function canReturn(role: Role, status: PublicationStatus): boolean {
   return role === "founder" && status === "a_valider";
 }
 
+/** « Refuser »: the post will not go out and is not to be corrected. Founder only, on a post waiting for validation. */
+export function canReject(role: Role, status: PublicationStatus): boolean {
+  return role === "founder" && status === "a_valider";
+}
+
+/** A refusal can be taken back: the post waits for validation again. */
+export function canUnreject(role: Role, status: PublicationStatus): boolean {
+  return role === "founder" && status === "refuse";
+}
+
+/** House rule for what the founder writes to the team: no em or en dash, 1000 characters at most. */
+function cleanReviewText(value: unknown): string {
+  return typeof value === "string" ? value.replace(/\s*[—–]\s*/g, ", ").trim().slice(0, 1000) : "";
+}
+
+/** The reason is optional: refusing an outdated post should not need a sentence. */
+export function cleanRejectReason(reason: unknown): string | null {
+  return cleanReviewText(reason) || null;
+}
+
 export const RETURN_TAGS = ["Son", "Description", "Date", "Image"] as const;
 export type ReturnTag = (typeof RETURN_TAGS)[number];
 
 export function cleanReturnInput(comment: unknown, tags: unknown): { comment: string; tags: ReturnTag[]; error: string | null } {
-  const text = typeof comment === "string" ? comment.replace(/\s*[—–]\s*/g, ", ").trim().slice(0, 1000) : "";
+  const text = cleanReviewText(comment);
   const list = Array.isArray(tags) ? [...new Set(tags.filter((t): t is ReturnTag => (RETURN_TAGS as readonly string[]).includes(String(t))))] : [];
   return { comment: text, tags: list, error: text ? null : "Dites ce qu'il faut corriger." };
 }

@@ -43,6 +43,7 @@ export async function POST(req: Request) {
   const { row: existing, cadence } = await publicationForArtifact(artifact.id, isCarousel ? null : artifact.property_id);
   const current = existing ?? cadence;
   if (existing && existing.status !== "a_faire") {
+    if (existing.status === "refuse") return errorResponse(`${what} a été refusé${isCarousel ? "" : "e"}. Un fondateur peut revenir sur ce refus.`, 409, req);
     return errorResponse(
       existing.status === "a_valider" ? `${what} attend déjà la validation de Salif.` : `${what} est déjà validé ou publié.`,
       409,

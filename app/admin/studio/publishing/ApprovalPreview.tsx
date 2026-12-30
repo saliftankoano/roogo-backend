@@ -28,12 +28,13 @@ import { YouTubeNote } from "./YouTubeNote";
 import { TikTokDeclaration, TikTokPanel, tiktokBlockers, useTikTokPanel } from "./TikTokPanel";
 import { EMPTY_CHOICES, settingsSummary, type TikTokChoices } from "@/lib/social/tiktok-post-settings";
 
-type View = "preview" | "return" | "approved";
+type View = "preview" | "return" | "reject" | "approved" | "rejected";
 
 /**
  * Founder preview (design steps 8, 8b, 9): the video, the date, the networks,
  * the full description Salif may edit, then "Renvoyer" or "Valider et
- * programmer". A centred modal on a computer, full screen on a phone.
+ * programmer". « Refuser » is a quiet link beside the date, not a third button
+ * (Salif, 2026-12-30). A centred modal on a computer, full screen on a phone.
  */
 /** Every slide of a Studio carousel: the current one large, with arrows, a counter and thumbnails of all slides. */
 function CarouselPreview({ title, slides }: { title: string; slides: string[] }) {
@@ -122,6 +123,7 @@ export function ApprovalPreview({
   const [slot, setSlot] = useState(daySlots[daySlots.length - 1] ?? "19:00");
   const [comment, setComment] = useState("");
   const [tags, setTags] = useState<ReturnTag[]>([]);
+  const [reason, setReason] = useState("");
 
   const post = done ?? items[index] ?? null;
   const total = items.length;
@@ -163,12 +165,12 @@ export function ApprovalPreview({
   }, [mounted]);
 
   useEffect(() => {
-    if (view === "return") riseIn(bodyRef.current);
+    if (view === "return" || view === "reject") riseIn(bodyRef.current);
     // Each view puts the keyboard on its first useful control.
     if (view !== "preview") {
       window.setTimeout(() => panelRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true }), 30);
     }
-    if (view === "approved" && checkRef.current && motionOn()) {
+    if ((view === "approved" || view === "rejected") && checkRef.current && motionOn()) {
       gsap.fromTo(
         checkRef.current,
         { scale: 0.98, opacity: 0 },
@@ -246,9 +248,19 @@ export function ApprovalPreview({
     setView("approved");
   }
 
-  async function cancelApproval() {
+  async function reject() {
+    const saved = await patch("reject", { action: "reject", comment: reason });
+    if (!saved) return;
+    setReason("");
+    setDone(saved);
+    setItems((list) => list.filter((p) => p.id !== saved.id));
+    setView("rejected");
+  }
+
+  /** « Annuler » right after « Valider » or « Refuser »: the post waits again, at its place in the queue. */
+  async function undoDecision(action: "unapprove" | "unreject") {
     if (!done) return;
-    const saved = await patch("unapprove", { action: "unapprove" });
+    const saved = await patch(action, { action });
     if (!saved) return;
     setItems((list) => {
       const next = [...list];
@@ -343,6 +355,23 @@ export function ApprovalPreview({
     </div>
   );
 
+  const nextButton = (
+    <button
+      type="button"
+      data-autofocus
+      onClick={() => {
+        if (nextOne) {
+          setDone(null);
+          setView("preview");
+          setIndex(Math.min(index, items.length - 1));
+        } else close();
+      }}
+      className="h-12 flex-1 rounded-full bg-[#1F1A16] text-[15px] font-bold text-white"
+    >
+      {nextOne ? "Suivante" : "Fermer"}
+    </button>
+  );
+
   let body: React.ReactNode;
   let footer: React.ReactNode;
 
@@ -385,25 +414,81 @@ export function ApprovalPreview({
       <div className="flex gap-2">
         <button
           type="button"
-          onClick={() => void cancelApproval()}
+          onClick={() => void undoDecision("unapprove")}
           disabled={busy !== null}
           className="h-12 flex-1 rounded-full bg-white text-[15px] font-bold text-[#1F1A16] ring-1 ring-[rgba(74,52,36,0.18)] disabled:opacity-50"
         >
           {busy === "unapprove" ? "Annulation…" : done.publishOnApproval ? "Arrêter" : "Annuler"}
         </button>
+        {nextButton}
+      </div>
+    );
+  } else if (view === "rejected" && done) {
+    body = (
+      <div className="grid justify-items-center gap-3 py-8 text-center" aria-live="polite">
+        <span ref={checkRef} className="flex size-16 items-center justify-center rounded-full bg-[#EEEBE7] text-[#4A4540]">
+          <XIcon size={30} weight="bold" />
+        </span>
+        <h3 className="text-2xl font-bold tracking-tight text-[#1F1A16]">Refusée</h3>
+        <p className="max-w-sm text-[15px] text-neutral-700">Rien ne sera publié. L&apos;équipe le verra dans le Studio.</p>
+        {!items.length && <p className="text-sm text-neutral-500">Plus rien à valider pour le moment.</p>}
+      </div>
+    );
+    footer = (
+      <div className="flex gap-2">
         <button
           type="button"
-          data-autofocus
-          onClick={() => {
-            if (nextOne) {
-              setDone(null);
-              setView("preview");
-              setIndex(Math.min(index, items.length - 1));
-            } else close();
-          }}
-          className="h-12 flex-1 rounded-full bg-[#1F1A16] text-[15px] font-bold text-white"
+          onClick={() => void undoDecision("unreject")}
+          disabled={busy !== null}
+          className="h-12 flex-1 rounded-full bg-white text-[15px] font-bold text-[#1F1A16] ring-1 ring-[rgba(74,52,36,0.18)] disabled:opacity-50"
         >
-          {nextOne ? "Suivante" : "Fermer"}
+          {busy === "unreject" ? "Annulation…" : "Annuler"}
+        </button>
+        {nextButton}
+      </div>
+    );
+  } else if (view === "reject") {
+    body = (
+      <div ref={bodyRef} className="grid gap-3">
+        <div>
+          <h3 className="text-lg font-bold text-[#1F1A16]">Refuser cette publication ?</h3>
+          <p className="text-[13px] text-neutral-600">Elle ne sera pas publiée et personne n&apos;a à la corriger. La date est libérée.</p>
+        </div>
+        <label className="text-[13px] font-bold text-[#1F1A16]" htmlFor="reject-reason">
+          Raison (facultatif)
+        </label>
+        <textarea
+          id="reject-reason"
+          data-autofocus
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={3}
+          maxLength={1000}
+          placeholder="Ex. Le bien est déjà vendu."
+          className="w-full rounded-2xl border border-[rgba(74,52,36,0.18)] bg-white px-3.5 py-3 text-[15px] text-[#1F1A16] outline-none focus:border-[#C96A2E]"
+        />
+      </div>
+    );
+    footer = (
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setReason("");
+            setView("preview");
+          }}
+          disabled={busy !== null}
+          className="h-12 flex-none rounded-full bg-white px-5 text-[15px] font-bold text-[#1F1A16] ring-1 ring-[rgba(74,52,36,0.18)] disabled:opacity-50"
+        >
+          Annuler
+        </button>
+        <button
+          type="button"
+          onClick={() => void reject()}
+          disabled={busy !== null}
+          className="h-12 min-w-0 flex-1 rounded-full bg-[#1F1A16] px-3 text-[15px] font-bold text-white disabled:opacity-50"
+        >
+          {busy === "reject" ? "Refus…" : "Refuser"}
         </button>
       </div>
     );
@@ -533,22 +618,35 @@ export function ApprovalPreview({
                 </div>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  const cur = isoToDateAndSlot(post.scheduledAt);
-                  setDate(cur.date);
-                  setSlot(
-                    daySlots.includes(cur.slot)
-                      ? cur.slot
-                      : (daySlots[daySlots.length - 1] ?? cur.slot),
-                  );
-                  setDating(true);
-                }}
-                className="min-h-11 w-max text-sm font-semibold text-[#A8521D] underline underline-offset-2 md:min-h-8"
-              >
-                {now ? "Choisir une date" : "Changer la date"}
-              </button>
+              <div className="flex flex-wrap gap-x-5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cur = isoToDateAndSlot(post.scheduledAt);
+                    setDate(cur.date);
+                    setSlot(
+                      daySlots.includes(cur.slot)
+                        ? cur.slot
+                        : (daySlots[daySlots.length - 1] ?? cur.slot),
+                    );
+                    setDating(true);
+                  }}
+                  className="min-h-11 w-max text-sm font-semibold text-[#A8521D] underline underline-offset-2 md:min-h-8"
+                >
+                  {now ? "Choisir une date" : "Changer la date"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMessage(null);
+                    setView("reject");
+                  }}
+                  disabled={busy !== null || editing}
+                  className="min-h-11 w-max text-sm font-semibold text-neutral-600 underline underline-offset-2 hover:text-[#8E2A1E] disabled:opacity-50 md:min-h-8"
+                >
+                  Refuser
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -752,6 +850,8 @@ export function ApprovalPreview({
               <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#A8521D]">
                 {view === "approved"
                   ? "Validée"
+                  : view === "rejected"
+                    ? "Refusée"
                   : `À valider · ${Math.min(index + 1, Math.max(total, 1))} sur ${Math.max(total, 1)}`}
               </p>
               <h2

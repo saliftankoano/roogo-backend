@@ -39,7 +39,7 @@ import { TIKTOK_LINK_ERROR, canMarkManual, canUndoManual, handoffCopy, handoffMe
 import { StudioHeader } from "../StudioHeader";
 import { readVideoShape, uploadResumableToDrive, UploadError } from "../field-upload";
 import { DestinationIcon } from "../calendrier/NetworkIcons";
-import { readError, type FinalVideo, type Post } from "../calendrier/calendar-types";
+import { readError, unrejectPost, type FinalVideo, type Post } from "../calendrier/calendar-types";
 import { ApprovalPreview } from "../publishing/ApprovalPreview";
 import { TikTokNote } from "../publishing/TikTokChoice";
 import { YouTubeNote } from "../publishing/YouTubeNote";
@@ -438,6 +438,19 @@ export function PublishVideo() {
     }
   }
 
+  async function unreject(post: Post) {
+    setBusy(`unreject-${post.id}`);
+    try {
+      await unrejectPost(post.id);
+      notifyApprovalsChanged();
+      await load();
+    } catch (e) {
+      setToast({ id: Date.now(), text: e instanceof Error ? e.message : "Reprise impossible", tone: "warn" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function retry(post: Post, network: Network) {
     setBusy(`retry-${post.id}-${network}`);
     try {
@@ -714,7 +727,7 @@ export function PublishVideo() {
           </div>
         </div>
 
-        <MyVideos data={data} busy={busy} onRetry={retry} onManual={(post, link) => void markTikTokDone(post, link)} onUndoManual={(post) => void undoTikTokDone(post)} onFix={startFix} onRemove={(item) => void removeFromList(item)} onPreview={setPreview} onReload={() => void load()} />
+        <MyVideos data={data} busy={busy} onRetry={retry} onManual={(post, link) => void markTikTokDone(post, link)} onUndoManual={(post) => void undoTikTokDone(post)} onFix={startFix} onRemove={(item) => void removeFromList(item)} onPreview={setPreview} onUnreject={(post) => void unreject(post)} onReload={() => void load()} />
       </div>
 
       {preview && data && (
@@ -824,7 +837,7 @@ function inFlight(post: Post | null): boolean {
 /** Same rule as the server (postBlocksRemoval): nothing online, nothing being sent. */
 function canRemove(post: Post | null): boolean {
   if (!post) return true;
-  if (post.publishing || !["a_faire", "a_valider", "valide"].includes(post.status)) return false;
+  if (post.publishing || !["a_faire", "a_valider", "valide", "refuse"].includes(post.status)) return false;
   return !Object.values(post.results ?? {}).some((r) => r?.status === "published");
 }
 
@@ -946,6 +959,7 @@ function MyVideos({
   onFix,
   onRemove,
   onPreview,
+  onUnreject,
   onReload,
 }: {
   data: PageData | null;
@@ -956,6 +970,7 @@ function MyVideos({
   onFix: (item: Item) => void;
   onRemove: (item: Item) => void;
   onPreview: (post: Post) => void;
+  onUnreject: (post: Post) => void;
   onReload: () => void;
 }) {
   if (!data) return null;
@@ -997,6 +1012,16 @@ function MyVideos({
                       Voir et valider
                     </button>
                   )}
+                  {founder && post?.status === "refuse" && (
+                    <button
+                      type="button"
+                      onClick={() => onUnreject(post)}
+                      disabled={busy !== null}
+                      className="h-11 rounded-full bg-white px-4 text-[13px] font-bold text-[#1F1A16] ring-1 ring-[rgba(74,52,36,0.18)] disabled:opacity-50 md:h-9"
+                    >
+                      {busy === `unreject-${post.id}` ? "Reprise…" : "Remettre à valider"}
+                    </button>
+                  )}
                   {post?.status === "a_faire" && post.returnedAt && (
                     <button type="button" onClick={() => onFix(item)} className="h-11 rounded-full bg-[#1F1A16] px-4 text-[13px] font-bold text-white md:h-9">
                       Corriger
@@ -1025,7 +1050,7 @@ function MyVideos({
                   )}
                 </div>
               </div>
-              {post?.status === "a_faire" && post.returnedAt && post.reviewComment && <p className="pl-12 text-[13px] text-[#8E2A1E]">Salif : {post.reviewComment}</p>}
+              {(post?.status === "refuse" || (post?.status === "a_faire" && post.returnedAt)) && post.reviewComment && <p className="pl-12 text-[13px] text-[#8E2A1E]">Salif : {post.reviewComment}</p>}
               {post && (post.status === "publie" || post.status === "echec" || post.status === "valide") && (
                 <ul className="grid gap-1.5 pl-12">
                   {post.networks.map((n) => {

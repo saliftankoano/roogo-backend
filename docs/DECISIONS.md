@@ -5,6 +5,15 @@ out. Newest first. For what shipped and when, see
 [`CHANGELOG.md`](./CHANGELOG.md); for how things work, see
 [`SYSTEM.md`](./SYSTEM.md).
 
+### « Refuser » is its own answer, kept as a quiet link — 2026-12-30
+
+Salif asked for a reject option without another button on the cards, then pointed at the Aperçu window. « Demander une modification » / « Renvoyer » gives the team a correction to make, so it is the wrong answer for a post that is outdated or unwanted.
+
+- `refuse` is a separate status, not a send-back: no « Corriger » task, no slot held, never picked by the publisher.
+- The row is kept instead of deleted, so the team sees the answer and a founder can take it back.
+- The reason is optional: clearing old proposals should not need a sentence each.
+- It is a text link beside « Changer la date ». The footer keeps its two buttons.
+
 ### The server believes only what it can check — 2026-12-26
 
 **Decision:** Four rules for every API route. (1) An account type comes from Clerk public or private metadata, never from unsafe metadata, and an account is linked to an existing `users` row only through a verified primary email. (2) A PawaPay callback is a hint: the route asks PawaPay for the real state with our key, and acts on that answer. (3) Amounts, months and dates come from the server's own records, never from the request; a payment type without a server price is refused. (4) A new table gets RLS and no client grants, and a new `SECURITY DEFINER` function gets `REVOKE ... FROM PUBLIC, anon, authenticated`, in the migration that creates it.

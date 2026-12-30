@@ -805,6 +805,8 @@ export function uploaderStatus(post: { status: string; returned_at?: string | nu
       return "Publiée partout";
     case "echec":
       return "Échec sur un réseau";
+    case "refuse":
+      return "Refusée";
     default:
       return post.status;
   }

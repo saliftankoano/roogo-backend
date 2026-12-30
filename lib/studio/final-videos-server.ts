@@ -128,7 +128,7 @@ export type RemoveResult = { ok: true } | { ok: false; status: number; error: st
  * block the removal.
  */
 /** Post states that can still be removed with their video: nothing is online, nothing is being sent. */
-const REMOVABLE_POST_STATUSES = ["a_faire", "a_valider", "valide"];
+const REMOVABLE_POST_STATUSES = ["a_faire", "a_valider", "valide", "refuse"];
 
 export function postBlocksRemoval(post: { status: string; claimed_at: string | null; results: unknown }): string | null {
   if (post.claimed_at) return "Cette vidéo est en cours de publication : attendez la fin, puis réessayez.";
