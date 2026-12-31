@@ -231,6 +231,16 @@ const moreNavItems: AdminNavItem[] = [
     icon: CubeIcon,
     needs: ["sales3d.manage"],
   },
+  // Devis (migration 124): quotes for papers, 3D tours and rent management.
+  {
+    type: "link",
+    label: "Devis",
+    section: PILOT,
+    href: "/admin/devis",
+    id: "admin-nav-devis",
+    icon: FileTextIcon,
+    needs: ["quotes.manage"],
+  },
   // FCFA/USD rate used by the currency switch; only the founder changes it.
   {
     type: "link",
