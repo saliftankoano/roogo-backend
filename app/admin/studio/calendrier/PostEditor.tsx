@@ -31,6 +31,7 @@ import {
   postText,
   isoToDateAndSlot,
   mediaProblems,
+  scheduledFor,
   slotToIso,
   type MediaType,
   type Network,
@@ -101,6 +102,7 @@ export function PostEditor({
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const scheduled = post ? scheduledFor(post, new Date()) : null;
   const locked = post?.status === "publie" || post?.status === "refuse" || post?.publishing === true;
 
   useEffect(() => {
@@ -605,6 +607,7 @@ export function PostEditor({
               {post.approvedAt ? ` le ${new Date(post.approvedAt).toLocaleString("fr-FR", { timeZone: "UTC", dateStyle: "short", timeStyle: "short" })}` : ""}
             </p>
           )}
+          {scheduled && <p className="text-[13px] font-semibold text-sky-800">Programmé pour {scheduled}, heure de Ouagadougou</p>}
           {message && (
             <p role="alert" className="text-sm font-semibold text-red-600">
               {message}

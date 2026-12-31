@@ -249,7 +249,7 @@ export function PublicationCard({
     action = (
       <div ref={noteRef} className="flex items-center gap-2 rounded-2xl bg-[#E1EFF8] px-3.5 py-3 text-[13px] font-semibold text-[#1F5F80]">
         <InfoIcon size={16} weight="bold" className="shrink-0" />
-        Partira seule à l&apos;heure prévue. Rien à faire.
+        Partira seule à l&apos;heure prévue (heure de Ouagadougou). Rien à faire.
       </div>
     );
   } else if (stage === "publie" && post) {

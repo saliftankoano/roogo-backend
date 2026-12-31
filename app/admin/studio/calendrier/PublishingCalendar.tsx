@@ -12,6 +12,7 @@ import {
   dayLabel,
   isoToDateAndSlot,
   shortDayName,
+  scheduledFor,
   slotLabel,
   weekDays,
   weekRangeLabel,
@@ -233,9 +234,12 @@ export function PublishingCalendar() {
       >
         <CaretLeftIcon size={16} weight="bold" />
       </button>
-      <h2 className="min-w-0 truncate text-center text-xl font-bold tracking-tight text-[#1F1A16] md:text-2xl" aria-live="polite">
-        {weekRangeLabel(week)}
-      </h2>
+      <div className="min-w-0 text-center">
+        <h2 className="truncate text-xl font-bold tracking-tight text-[#1F1A16] md:text-2xl" aria-live="polite">
+          {weekRangeLabel(week)}
+        </h2>
+        <p className="text-[12px] text-neutral-600">Heure de Ouagadougou</p>
+      </div>
       <button
         type="button"
         aria-label="Semaine suivante"
@@ -625,6 +629,8 @@ function ByProperty({ days, posts, today, loading, onOpen }: { days: string[]; p
 function CalCard({ post, onOpen }: { post: Post; onOpen: () => void }) {
   const { label, tone } = calendarStatus(post);
   const time = isoToDateAndSlot(post.scheduledAt).slot;
+  // The status already gives the day and time of a scheduled post.
+  const scheduled = scheduledFor(post, new Date()) !== null;
   return (
     <button
       type="button"
@@ -632,11 +638,12 @@ function CalCard({ post, onOpen }: { post: Post; onOpen: () => void }) {
       className="grid w-full min-w-0 gap-1 rounded-xl px-2.5 py-2 text-left transition-transform hover:-translate-y-px"
       style={{ background: tone.bg, boxShadow: `inset 0 0 0 ${post.status === "a_valider" ? 2 : 1}px ${tone.border}` }}
     >
-      <span className="truncate text-[11px] font-bold" style={{ color: tone.fg }}>
+      <span className="line-clamp-2 break-words text-[11px] font-bold leading-snug" style={{ color: tone.fg }}>
         {label}
       </span>
       <span className="line-clamp-2 break-words text-[12px] font-bold leading-snug text-[#1F1A16]">
-        {time} · {post.title || "Sans titre"}
+        {scheduled ? "" : `${time} · `}
+        {post.title || "Sans titre"}
       </span>
       <NetworkIcons networks={post.networks} size={13} />
     </button>
@@ -646,6 +653,8 @@ function CalCard({ post, onOpen }: { post: Post; onOpen: () => void }) {
 function PhoneCard({ post, onOpen }: { post: Post; onOpen: () => void }) {
   const { label, tone } = calendarStatus(post);
   const time = isoToDateAndSlot(post.scheduledAt).slot;
+  // The status already gives the day and time of a scheduled post.
+  const scheduled = scheduledFor(post, new Date()) !== null;
   const kind = { video: "Vidéo", image: "Image", carousel: "Photos", text: "Texte" }[post.mediaType];
   return (
     <button
@@ -661,14 +670,14 @@ function PhoneCard({ post, onOpen }: { post: Post; onOpen: () => void }) {
       </span>
       <span className="grid min-w-0 flex-1 content-center gap-1">
         <span className="text-[11px] font-semibold text-neutral-600">
-          {time} · {kind}
+          {scheduled ? kind : `${time} · ${kind}`}
         </span>
         <span className="break-words text-[15px] font-bold leading-snug text-[#1F1A16]">
           {[post.title, post.property?.place].filter(Boolean).join(", ") || "Sans titre"}
         </span>
         <NetworkIcons networks={post.networks} size={15} />
         <span className="flex items-center gap-2">
-          <span className="inline-flex h-6 items-center rounded-full px-2.5 text-[11px] font-bold" style={{ background: tone.bg, color: tone.fg }}>
+          <span className="inline-flex min-h-6 items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold" style={{ background: tone.bg, color: tone.fg }}>
             {label}
           </span>
           {post.assigneeName && (

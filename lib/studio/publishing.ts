@@ -869,6 +869,17 @@ export function slotLabel(iso: string): string {
   return `${name[0].toUpperCase()}${name.slice(1)} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} à ${slot}`;
 }
 
+/**
+ * "vendredi 1 janv. à 06:00" (Ouagadougou time) for a validated post that waits
+ * for its hour, so the Studio can say « Programmé pour ... ». Null for any other
+ * post, and once the hour has passed: it is then about to leave, not scheduled.
+ */
+export function scheduledFor(post: { status: PublicationStatus; scheduledAt: string; publishing?: boolean }, now: Date): string | null {
+  if (post.status !== "valide" || post.publishing) return null;
+  if (new Date(post.scheduledAt).getTime() <= now.getTime()) return null;
+  return slotLabel(post.scheduledAt).replace(/^./, (c) => c.toLowerCase());
+}
+
 /** "Facebook et Instagram". */
 export function networksLabel(networks: readonly Network[]): string {
   const names = networks.map((n) => NETWORK_LABELS[n]);

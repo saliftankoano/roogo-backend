@@ -19,7 +19,7 @@ import { TimeSelect24h } from "@/components/ui/TimeSelect24h";
 import { notifyApprovalsChanged } from "@/components/admin/useStudioApprovals";
 import type { TikTokPublishInfo } from "@/lib/social/tiktok-publish";
 import type { YouTubePublishInfo } from "@/lib/social/youtube-upload";
-import { NETWORK_LABELS, slotLabel, type Network } from "@/lib/studio/publishing";
+import { NETWORK_LABELS, scheduledFor, slotLabel, type Network } from "@/lib/studio/publishing";
 import {
   DESTINATION_FORMATS,
   DESTINATION_LABELS,
@@ -990,6 +990,7 @@ function MyVideos({
       <ul className="grid gap-0">
         {data.items.map((item) => {
           const { video, post } = item;
+          const scheduled = post ? scheduledFor(post, new Date()) : null;
           const status = uploaderStatus(post ? { status: post.status, returned_at: post.returnedAt, publishing: post.publishing } : null, video.status);
           return (
             <li key={video.id} className="grid gap-2 border-b border-[rgba(74,52,36,0.08)] py-3.5 last:border-b-0">
@@ -1000,11 +1001,11 @@ function MyVideos({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-bold text-[#1F1A16]">{post?.title || video.title}</p>
                   <p className="truncate text-[12px] text-neutral-500">
-                    {[post ? (post.publishOnApproval && (post.status === "a_faire" || post.status === "a_valider") ? "Dès validation" : slotLabel(post.scheduledAt)) : null, video.durationSeconds ? durationLabel(video.durationSeconds) : null, formatBytes(video.sizeBytes)]
+                    {[post ? (post.publishOnApproval && (post.status === "a_faire" || post.status === "a_valider") ? "Dès validation" : scheduled ? "Heure de Ouagadougou" : slotLabel(post.scheduledAt)) : null, video.durationSeconds ? durationLabel(video.durationSeconds) : null, formatBytes(video.sizeBytes)]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
-                  <span className={cn("mt-1 inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold", STATUS_TONE[status] ?? "bg-[#EEEBE7] text-[#4A4540]")}>{status}</span>
+                  <span className={cn("mt-1 inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold", STATUS_TONE[status] ?? "bg-[#EEEBE7] text-[#4A4540]")}>{scheduled ? `Programmée pour ${scheduled}` : status}</span>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   {founder && post?.status === "a_valider" && (

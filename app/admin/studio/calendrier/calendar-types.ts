@@ -1,5 +1,6 @@
 import type { TikTokPublishInfo } from "@/lib/social/tiktok-publish";
 import type { Destination } from "@/lib/studio/publish-everywhere";
+import { scheduledFor } from "@/lib/studio/publishing";
 import type {
   CadenceStep,
   MediaType,
@@ -94,16 +95,18 @@ export const TONE = {
   red: { bg: "#FBE3DF", fg: "#8E2A1E", border: "#F0B8AE" },
 } as const;
 
-/** How a post reads on the calendar: "À valider", "Validé, part seul"... */
-export function calendarStatus(post: Pick<Post, "status" | "returnedAt" | "publishing">): { label: string; tone: (typeof TONE)[keyof typeof TONE] } {
+/** How a post reads on the calendar: "À valider", "Programmé pour vendredi 1 janv. à 06:00"... */
+export function calendarStatus(post: Pick<Post, "status" | "returnedAt" | "publishing" | "scheduledAt">): { label: string; tone: (typeof TONE)[keyof typeof TONE] } {
   if (post.publishing) return { label: "Publication…", tone: TONE.blue };
   switch (post.status) {
     case "a_faire":
       return post.returnedAt ? { label: "À corriger", tone: TONE.red } : { label: "À faire", tone: TONE.grey };
     case "a_valider":
       return { label: "À valider", tone: TONE.amber };
-    case "valide":
-      return { label: "Validé, part seul", tone: TONE.blue };
+    case "valide": {
+      const when = scheduledFor(post, new Date());
+      return { label: when ? `Programmé pour ${when}` : "Validé, part seul", tone: TONE.blue };
+    }
     case "publie":
       return { label: "Publié", tone: TONE.green };
     case "echec":
