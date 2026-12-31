@@ -6,6 +6,10 @@ What shipped, when. One line each, newest first. The _why_ lives in
 
 Unreleased work, including the ROO-20 draft PRs, is tracked in [ROADMAP.md](./ROADMAP.md). Do not infer a release from local validation or preview deployment.
 
+## 2026-12-31
+
+- **Studio: scheduled posts say their day and time** (web, branch `claude/project-thread-rtu18j`, not live yet, no migration): a validated post that waits for its hour now reads « Programmé pour vendredi 1 janv. à 06:00 » on the calendar cards (instead of « Validé, part seul »), in the post panel, and under « Vidéos de l'équipe » in Publier (instead of « Validée, publication en attente »). The hour is no longer repeated in the card's title line. The calendar, the post panel, Publier and the project's Publication card name the time zone (Ouagadougou). Rule: `scheduledFor` in `lib/studio/publishing.ts`; once the hour has passed the old wording comes back until the post is sent.
+
 ## 2026-12-30
 
 - **Studio: « Refuser » a proposed post** (web, branch `claude/project-thread-qwo3pt`, not live yet, **migration 123 not run**): in the Aperçu window the founder has a « Refuser » link beside « Changer la date », with an optional reason. The post leaves « À valider par vous », shows « Refusé » to the team and frees its slot; « Annuler » right after, or « Remettre à valider » later, takes it back. [Decision](./DECISIONS.md#refuser-is-its-own-answer-kept-as-a-quiet-link--2026-12-30).
