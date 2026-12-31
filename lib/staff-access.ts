@@ -84,6 +84,7 @@ export type StaffCapability =
   | "demand.view"
   | "sales3d.manage"
   | "sales3d.approvePrice"
+  | "quotes.manage"
   | "money.setRate";
 
 type LevelList = readonly EffectiveStaffLevel[];
@@ -149,6 +150,9 @@ export const STAFF_CAPABILITY_MATRIX: Record<StaffCapability, LevelList> = {
   "sales3d.manage": [F, D],
   // A package below the tier waits for the founder before a contract is made.
   "sales3d.approvePrice": [F],
+  // Devis: make, send and follow quotes. Same people as the 3D sales, because
+  // a quote commits Roogo to a price.
+  "quotes.manage": [F, D],
   // The USD reading rate (1 USD = 550 FCFA by default): founder only.
   "money.setRate": [F],
 };

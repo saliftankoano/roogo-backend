@@ -83,7 +83,7 @@ export const LEVEL_CARDS: LevelCard[] = [
  * (the "legacy" level of lib/staff-access.ts); once it is on, it acts as
  * Conseiller(ère). The test checks LEGACY_MISSING against the code.
  */
-export const LEGACY_MISSING = ["callGoals.manage", "finances.view", "listings.publishWithoutSaleChecks", "money.setRate", "sales3d.approvePrice", "sales3d.manage", "settings.manage", "studio.moderateGlossary", "team.manage"];
+export const LEGACY_MISSING = ["callGoals.manage", "finances.view", "listings.publishWithoutSaleChecks", "money.setRate", "quotes.manage", "sales3d.approvePrice", "sales3d.manage", "settings.manage", "studio.moderateGlossary", "team.manage"];
 
 export const UNLEVELED = {
   title: "Compte staff sans niveau",
@@ -1073,6 +1073,22 @@ export const AREAS: Area[] = [
         access: FOUNDER_ONLY,
         enforcedBy: ["serveur"],
         files: ["app/api/admin/ventes-3d/objectif/route.ts"],
+        titleMatters: true,
+      },
+      {
+        id: "quotes",
+        action: "Faire un devis, l’envoyer et noter la réponse du client",
+        detail: "Un devis envoyé ne se modifie plus. On le copie pour en faire un nouveau.",
+        access: DIRECTOR_AND_FOUNDER,
+        capability: "quotes.manage",
+        enforcedBy: ["serveur", "page", "menu"],
+        files: [
+          "app/api/admin/devis/route.ts",
+          "app/api/admin/devis/[id]/route.ts",
+          "app/api/admin/devis/[id]/pdf/route.tsx",
+          "app/admin/devis/layout.tsx",
+          "lib/navigation/adminNav.ts",
+        ],
         titleMatters: true,
       },
       {

@@ -48,7 +48,7 @@ const s = StyleSheet.create({
 
 // Helvetica (a standard PDF font) has no narrow no-break space: it printed
 // « 75/000FCFA ». The PDF uses the ordinary no-break space instead.
-const money = (fcfa: number) => screenMoney(fcfa).replace(/\u202f/g, "\u00a0");
+export const money = (fcfa: number) => screenMoney(fcfa).replace(/\u202f/g, "\u00a0");
 
 const dots = "..............................";
 const v = (x: string | number | null | undefined) => (x === null || x === undefined || x === "" ? dots : String(x));
@@ -282,7 +282,7 @@ export function amountInWords(n: number): string {
   const rest = n % 1000;
   const parts: string[] = [];
   if (millions) parts.push(`${below1000(millions)} million${millions > 1 ? "s" : ""}`);
-  if (thousands) parts.push(thousands === 1 ? "mille" : `${below1000(thousands).replace(/cents$/, "cent")} mille`);
+  if (thousands) parts.push(thousands === 1 ? "mille" : `${below1000(thousands).replace(/(cent|vingt)s$/, "$1")} mille`);
   if (rest) parts.push(below1000(rest));
   const out = parts.join(" ");
   return out.charAt(0).toUpperCase() + out.slice(1);

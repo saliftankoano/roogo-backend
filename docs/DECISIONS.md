@@ -46,6 +46,14 @@ Salif asked for a reject option without another button on the cards, then pointe
 
 **Ruled out:** a hook proxy for TikTok and Instagram; ranking formats from one or two videos; asking the team to tag every past video before anything shows.
 
+### Devis: official fees stay apart from Roogo's fee, and a sent quote is frozen — 2026-12-31
+
+**Decision:** A quote holds two lists: Roogo's fee lines and the official fees. Official fees are billed on top, shown in their own table, never split and never taxed, and due in full before Roogo pays an office. Their amounts start empty and print « À confirmer » until the team fills them in. Prices in percent (7 % of each rent) are printed in words and left out of the total. VAT is a choice per quote, off by default. Once finalised, a quote is copied, not edited. Menu prices Salif has not approved carry `approved: false` in `lib/devis/core.ts`, and the form says so.
+
+**Why:** Salif, 2026-12-31: a standard format the team can reuse, official fees on top as with the first mutation client, about 50 % up front. He also said the team already handles the transfer and title fees, so the app does not suggest amounts. The layout and the number follow the Word quote the team made in June 2026.
+
+**Ruled out:** one mixed total without the split; editing a quote the client already holds; storing the generated PDF as the record (the row is enough to render it again).
+
 ### Ventes 3D: amounts stored in FCFA, USD only a reading; below-tier packages wait for the Fondateur — 2026-12-06
 
 **Decision:** Every 3D sale, instalment, receipt and contract is stored and written in FCFA. USD is a display choice per device, at one team rate kept with its history (`taux_usd`, 550 by default, only the Fondateur changes it, 100 to 2 000). A package price below the tier (15 000 FCFA per space up to 5, then 10 000) waits for the Fondateur's « Accepter » before a contract can be made; a package above the tier needs no approval. Contracts are rendered on demand from saved field versions (`ventes_3d_contrats`), not stored as files; receipts are numbered `V3D-NNN-position` when an instalment is marked paid, and an instalment cannot be marked twice.
