@@ -1,5 +1,9 @@
 # Database migration execution ledger
 
+## Studio: refuse a proposed post — 2026-12-30
+
+- [ ] [123_studio_publication_refused.sql](./123_studio_publication_refused.sql): **not run.** `studio_publications.status` accepts `refuse`. No column added, no data written, safe to run again. Without it « Refuser » answers that it is not installed; everything else works as before.
+
 ## Internal tables and functions, server only (security) — 2026-12-26
 
 - [x] [122_lock_internal_tables_and_functions_executed.sql](./122_lock_internal_tables_and_functions_executed.sql): **run by Salif on 2026-12-27 (confirmed by Salif: « 122 ran now »; not independently verified, and whether the two unique indexes were created or skipped with a warning is not confirmed: run the two index checks at the end of block 7 of the audit).** RLS on and client grants removed on the internal `talent_*` tables and `property_pending_edits`; internal `SECURITY DEFINER` functions callable by the service role only; creates `account_deletion_requests` if missing; one lease per payment and one deposit hold per payment (each skipped with a warning if existing data has duplicates: block 7 of the audit lists them); the owner wallet view obeys the caller's rights again and loses its client grants. Safe to run twice; nothing in the current web or mobile code reads these with a client key. Tested on a disposable Postgres 16. Run the read-only [client access audit](../audits/client_access_audit.sql) before and after.

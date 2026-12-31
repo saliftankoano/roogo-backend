@@ -18,7 +18,7 @@ import {
   type SlotOption,
 } from "@/lib/studio/publishing";
 import { NetworkIcons } from "../calendrier/NetworkIcons";
-import { TONE, readError, type Post } from "../calendrier/calendar-types";
+import { TONE, readError, unrejectPost, type Post } from "../calendrier/calendar-types";
 import { CALENDAR_HREF } from "../StudioHeader";
 import { ApprovalPreview } from "./ApprovalPreview";
 import { PlanSheet } from "./PlanSheet";
@@ -41,6 +41,7 @@ const STAGE_TONE: Record<PublicationStage, (typeof TONE)[keyof typeof TONE]> = {
   programme: TONE.blue,
   publie: TONE.green,
   echec: TONE.red,
+  refuse: TONE.grey,
 };
 
 const SEEN_KEY = (id: string) => `roogo-studio-pub-seen-${id}`;
@@ -139,9 +140,21 @@ export function PublicationCard({
     if (role !== "founder" && seen === "propose") {
       if (stage === "programme") say(`${post.approvedByName ?? "Salif"} a validé. Part ${lower(slotLabel(post.scheduledAt))}.`);
       if (stage === "renvoye") say(`${post.returnedByName ?? "Salif"} a renvoyé ${the}. Voyez son commentaire.`, "warn");
+      if (stage === "refuse") say(`${post.returnedByName ?? "Salif"} a refusé ${the}.`, "warn");
     }
     writeSeen(post.id, stage);
   }, [data, stage, post, role, say, the]);
+
+  async function unreject() {
+    if (!post) return;
+    try {
+      const saved = await unrejectPost(post.id);
+      setData((cur) => (cur ? { ...cur, publication: saved } : cur));
+      notifyApprovalsChanged();
+    } catch (e) {
+      say(e instanceof Error ? e.message : "Reprise impossible", "warn");
+    }
+  }
 
   const tone = STAGE_TONE[stage];
   const at = stageStep(stage);
@@ -158,7 +171,9 @@ export function PublicationCard({
           ? "Date, réseaux, description générée, puis envoi"
           : stage === "renvoye"
             ? `Renvoyée par ${post?.returnedByName ?? "Salif"}, à corriger`
-            : `${when}, ${networksLabel(nets)}`,
+            : stage === "refuse"
+              ? `Refusée par ${post?.returnedByName ?? "Salif"}`
+              : `${when}, ${networksLabel(nets)}`,
     },
     {
       title: "Validée et programmée",
@@ -214,6 +229,20 @@ export function PublicationCard({
         <button type="button" onClick={() => setSheet({ mode: "plan", phase: "describe" })} className={primary}>
           Corriger puis reproposer
         </button>
+      </div>
+    );
+  } else if (stage === "refuse") {
+    action = (
+      <div ref={noteRef} className="grid gap-3">
+        <div className="rounded-2xl bg-[#EEEBE7] px-3.5 py-3 text-[13px] text-[#4A4540]">
+          <p className="font-bold">{post?.returnedByName ?? "Salif"} a refusé {the}</p>
+          <p>{post?.reviewComment ? `« ${post.reviewComment} »` : "Rien ne sera publié."}</p>
+        </div>
+        {role === "founder" && (
+          <button type="button" onClick={() => void unreject()} className="h-11 w-full rounded-full bg-white text-[13px] font-bold text-[#1F1A16] ring-1 ring-[rgba(74,52,36,0.18)] hover:bg-[#F6F1EA]">
+            Remettre à valider
+          </button>
+        )}
       </div>
     );
   } else if (stage === "programme") {
@@ -275,7 +304,7 @@ export function PublicationCard({
             >
               {stageLabel(stage, role)}
             </span>
-            {post && stage !== "pret" && stage !== "renvoye" && (
+            {post && stage !== "pret" && stage !== "renvoye" && stage !== "refuse" && (
               <p className="flex flex-wrap items-center gap-2 text-[13px] font-bold text-[#1F1A16]">
                 {stage === "programme" ? "Part" : stage === "publie" ? "Publiée" : "Prévue"} {lower(when ?? "")}
                 <NetworkIcons networks={nets} size={16} />

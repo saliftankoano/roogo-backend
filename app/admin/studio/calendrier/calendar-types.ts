@@ -108,6 +108,8 @@ export function calendarStatus(post: Pick<Post, "status" | "returnedAt" | "publi
       return { label: "Publié", tone: TONE.green };
     case "echec":
       return { label: "Échec", tone: TONE.red };
+    case "refuse":
+      return { label: "Refusé", tone: TONE.grey };
   }
 }
 
@@ -123,9 +125,21 @@ export const STATUS_TONE: Record<PublicationStatus, string> = {
   valide: "bg-sky-50 text-sky-800 ring-sky-200",
   publie: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   echec: "bg-red-50 text-red-700 ring-red-200",
+  refuse: "bg-neutral-100 text-neutral-700 ring-neutral-200",
 };
 
 export async function readError(res: Response): Promise<string> {
   const data = (await res.json().catch(() => null)) as { error?: string } | null;
   return data?.error ?? `Erreur ${res.status}`;
+}
+
+/** « Remettre à valider »: the founder takes a refusal back. */
+export async function unrejectPost(id: string): Promise<Post> {
+  const res = await fetch(`/api/admin/studio/publications/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "unreject" }),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return ((await res.json()) as { post: Post }).post;
 }

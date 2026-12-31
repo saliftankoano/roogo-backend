@@ -5,8 +5,11 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
   CONTENT_FIELDS,
   canChangeStatus,
+  canReject,
   canRetry,
   canReturn,
+  canUnreject,
+  cleanRejectReason,
   cleanReturnInput,
   finalStatus,
   isNetwork,
@@ -76,6 +79,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const action = typeof body.action === "string" ? body.action : null;
   // « C'est publié » for a TikTok posted by hand is the one change a post already online accepts.
   if (row.status === "publie" && action !== "tiktok_manual" && action !== "tiktok_manual_undo") return errorResponse("Cette publication est déjà en ligne.", 409, req);
+  // A refused post stays as it was: only « Remettre à valider » changes it.
+  if (row.status === "refuse" && action !== "unreject") return errorResponse("Cette publication a été refusée.", 409, req);
   const nowIso = new Date().toISOString();
   let update: Record<string, unknown> = {};
   let startNow = false;
@@ -96,6 +101,22 @@ export async function PATCH(req: Request, { params }: Ctx) {
       review_comment: input.comment,
       review_tags: input.tags,
     };
+  } else if (action === "reject") {
+    // « Refuser » (founder): it will not go out and nobody has to correct it.
+    // The row stays, so the team sees the answer and it can be taken back.
+    if (!canReject(role, row.status)) return errorResponse("Seul un fondateur peut refuser une publication en attente.", 403, req);
+    update = {
+      status: "refuse",
+      approved_by: null,
+      approved_at: null,
+      returned_by: staff.id,
+      returned_at: null,
+      review_comment: cleanRejectReason(body.comment),
+      review_tags: [],
+    };
+  } else if (action === "unreject") {
+    if (!canUnreject(role, row.status)) return errorResponse("Seul un fondateur peut reprendre une publication refusée.", 403, req);
+    update = { status: "a_valider", returned_by: null, review_comment: null };
   } else if (action === "tiktok_manual") {
     // TikTok by hand: the team posted the video in the TikTok app (the Studio
     // cannot, until TikTok audits the app). Only TikTok's result changes.
@@ -195,6 +216,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
     .select(PUBLICATION_COLUMNS);
   if (error) {
     console.error("Studio calendar: update failed", error.code);
+    // 23514: the status check of migration 085 does not know « refuse » until 123 is run.
+    if (action === "reject" && error.code === "23514") return errorResponse("Le refus n'est pas encore installé (migration 123 à lancer).", 503, req);
     return errorResponse("Mise à jour impossible", 500, req);
   }
   if (!data?.length) return errorResponse("La publication a changé entre-temps. Rechargez la page.", 409, req);

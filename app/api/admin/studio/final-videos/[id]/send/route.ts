@@ -131,6 +131,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const current = existing?.[0] as { id: string; status: string; claimed_at: string | null } | undefined;
   let saved: PublicationRow | null = null;
   if (current) {
+    if (current.status === "refuse") return errorResponse("Cette vidéo a été refusée. Un fondateur peut revenir sur ce refus.", 409, req);
     if (current.status !== "a_faire" || current.claimed_at) return errorResponse("Cette vidéo est déjà chez Salif ou publiée.", 409, req);
     const { data, error } = await supabaseAdmin
       .from("studio_publications")

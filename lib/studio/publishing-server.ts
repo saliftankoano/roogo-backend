@@ -1001,6 +1001,7 @@ export async function takenSlots(fromIso: string, toIso: string, exceptIds: stri
   const { data } = await supabaseAdmin
     .from("studio_publications")
     .select("id, title, scheduled_at, returned_at, property_id")
+    .neq("status", "refuse")
     .gte("scheduled_at", fromIso)
     .lt("scheduled_at", toIso);
   const rows = (data ?? []).filter((r) => !exceptIds.includes(r.id) && !r.returned_at);

@@ -101,7 +101,7 @@ export function PostEditor({
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const locked = post?.status === "publie" || post?.publishing === true;
+  const locked = post?.status === "publie" || post?.status === "refuse" || post?.publishing === true;
 
   useEffect(() => {
     if (!property) {
@@ -194,6 +194,13 @@ export function PostEditor({
     if (out?.post) onSaved(out.post);
   }
 
+  /** Takes a refusal back. Nothing to save first: a refused post cannot be edited. */
+  async function unreject() {
+    if (!post) return;
+    const out = await send("unreject", { method: "PATCH", body: JSON.stringify({ action: "unreject" }) }, `/api/admin/studio/publications/${post.id}`);
+    if (out?.post) onSaved(out.post);
+  }
+
   async function remove() {
     if (!post) return;
     if (!window.confirm("Supprimer cette publication du calendrier ?")) return;
@@ -274,6 +281,12 @@ export function PostEditor({
           {post?.returnedAt && post.reviewComment && (
             <p className="rounded-2xl bg-[#FCEFD4] px-3 py-2 text-[13px] text-[#6E4300]">
               <span className="block font-bold">{post.returnedByName ?? "Salif"} a renvoyé cette publication</span>« {post.reviewComment} »
+            </p>
+          )}
+          {post?.status === "refuse" && (
+            <p className="rounded-2xl bg-[#EEEBE7] px-3 py-2 text-[13px] text-[#4A4540]">
+              <span className="block font-bold">{post.returnedByName ?? "Salif"} a refusé cette publication</span>
+              {post.reviewComment ? `« ${post.reviewComment} »` : "Elle ne sera pas publiée."}
             </p>
           )}
           {post?.notes && <p className="rounded-2xl bg-white/70 px-3 py-2 text-[13px] text-neutral-600 ring-1 ring-inset ring-[rgba(74,52,36,0.08)]">{post.notes}</p>}
@@ -585,7 +598,7 @@ export function PostEditor({
             </section>
           )}
 
-          {post?.approvedByName && post.status !== "a_faire" && post.status !== "a_valider" && (
+          {post?.approvedByName && post.status !== "a_faire" && post.status !== "a_valider" && post.status !== "refuse" && (
             <p className="flex items-center gap-1.5 text-[13px] text-neutral-600">
               <CheckCircleIcon size={15} weight="fill" className="text-sky-600" />
               Validé par {post.approvedByName}
@@ -601,7 +614,7 @@ export function PostEditor({
 
         {/* Actions. Saving never publishes; only "Valider" (founders) lets the post go out at its time. */}
         <footer className="flex flex-wrap items-center gap-2 border-t border-[rgba(74,52,36,0.10)] px-4 py-3">
-          {post && !locked && (isFounder || post.createdById === me.id) && (
+          {post && (!locked || (status === "refuse" && !post.publishing)) && (isFounder || post.createdById === me.id) && (
             <button
               type="button"
               onClick={() => void remove()}
@@ -654,6 +667,11 @@ export function PostEditor({
             >
               <ArrowClockwiseIcon size={15} weight="bold" />
               Réessayer
+            </button>
+          )}
+          {isFounder && status === "refuse" && (
+            <button type="button" onClick={() => void unreject()} disabled={busy !== null} className="h-10 rounded-full bg-neutral-900 px-4 text-sm font-semibold text-white disabled:opacity-50">
+              {busy === "unreject" ? "Reprise…" : "Remettre à valider"}
             </button>
           )}
           {!locked && isFounder && (status === "a_faire" || status === "a_valider") && (
