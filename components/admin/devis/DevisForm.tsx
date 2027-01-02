@@ -11,12 +11,13 @@ import {
   VAT_PERCENT,
   scheduleOf,
   totalsOf,
+  visite3dLines,
   wholeAmount,
   type DevisInput,
   type Service,
 } from "@/lib/devis/core";
 import { addDays, dayKey } from "@/lib/team-tasks/core";
-import { money } from "@/lib/ventes-3d/core";
+import { TIER_FIRST_PRICE, TIER_FIRST_SPACES, TIER_NEXT_PRICE, money } from "@/lib/ventes-3d/core";
 import { cn } from "@/lib/utils";
 import { callApi } from "@/components/admin/team/ui";
 import { Field, inputClass, primaryButton } from "@/components/admin/argent/shell";
@@ -35,6 +36,7 @@ const emptyLine = () => toLine({ label: "", detail: null, quantity: 1, unitPrice
 const heading = "text-[13px] font-extrabold uppercase tracking-[0.06em] text-[#C96A2E]";
 const removeButton = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#8A7F75] hover:bg-[#EEE6DC]";
 const addButton = "inline-flex h-10 items-center gap-1.5 text-sm font-extrabold text-[#A8521D]";
+const TIER = { firstSpaces: TIER_FIRST_SPACES, firstPrice: TIER_FIRST_PRICE, nextPrice: TIER_NEXT_PRICE };
 const GROUPS = [...new Set(SERVICES.map((s) => s.group))];
 
 /** `id` set: edits that draft. `initial` alone: a copy of another quote. */
@@ -58,6 +60,7 @@ export function DevisForm({ id, initial }: { id?: string; initial?: DevisInput }
   const [lines, setLines] = useState<LineDraft[]>(() => (initial?.lines ?? []).map(toLine));
   const [official, setOfficial] = useState<OfficialDraft[]>(() => (initial?.official ?? []).map(toOfficial));
   const [picked, setPicked] = useState<Service[]>([]);
+  const [spaces, setSpaces] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,6 +73,14 @@ export function DevisForm({ id, initial }: { id?: string; initial?: DevisInput }
     setOfficial((all) => [...all, ...service.official.map(toOfficial)]);
     setPicked((all) => (all.includes(service) ? all : [...all, service]));
     setF((s) => (s.subject.trim() ? s : { ...s, subject: service.lines[0].label.split(",")[0] }));
+  }
+
+  const spaceCount = wholeAmount(spaces) ?? 0;
+  const spacesValid = spaceCount >= 1 && spaceCount <= 200;
+  function addVisite3d() {
+    setLines((all) => [...all, ...visite3dLines(spaceCount, TIER).map(toLine)]);
+    setF((s) => (s.subject.trim() ? s : { ...s, subject: "Visite virtuelle 3D" }));
+    setSpaces("");
   }
 
   const { totals, steps } = useMemo(() => {
@@ -125,6 +136,27 @@ export function DevisForm({ id, initial }: { id?: string; initial?: DevisInput }
           {GROUPS.map((group) => (
             <div key={group}>
               <p className="mb-1.5 text-xs font-bold text-[#6B625B]">{group}</p>
+              {group === "Visites 3D et chantier" && (
+                <div className="mb-2 flex items-end gap-2">
+                  <Field label="Espaces à filmer en 3D" className="w-44">
+                    <input
+                      value={spaces}
+                      onChange={(e) => setSpaces(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter") return;
+                        e.preventDefault();
+                        if (spacesValid) addVisite3d();
+                      }}
+                      className={inputClass}
+                      inputMode="numeric"
+                      placeholder="Ex. 6"
+                    />
+                  </Field>
+                  <button type="button" disabled={!spacesValid} onClick={addVisite3d} className="inline-flex h-11 items-center gap-1.5 rounded-full bg-[#EEE6DC] px-4 text-sm font-extrabold hover:bg-[#E4DBD0] disabled:opacity-50">
+                    <PlusIcon size={14} weight="bold" /> Visite 3D
+                  </button>
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
                 {SERVICES.filter((s) => s.group === group).map((s) => (
                   <button key={s.id} type="button" onClick={() => addService(s)} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#EEE6DC] px-4 text-sm font-extrabold hover:bg-[#E4DBD0]">

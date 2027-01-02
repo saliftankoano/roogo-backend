@@ -129,23 +129,22 @@ export const SERVICES: Service[] = [
     official: [],
   },
   {
-    id: "visite-3d",
+    // « Le chemin » (the « trajet »): 15 000 FCFA, sold on top of the tour
+    // (Salif, 2026-11-22 and 2026-11-24). It is filming, not a travel cost.
+    id: "chemin-3d",
     group: "Visites 3D et chantier",
-    name: "Visite 3D",
+    name: "Option Le chemin",
     approved: true,
-    caution: "Indiquez le nombre d’espaces : 15 000 FCFA jusqu’au 5e, puis 10 000 FCFA.",
-    lines: [
-      { label: "Visite virtuelle 3D, espaces 1 à 5", detail: null, quantity: 5, unitPrice: 15_000, rate: null },
-      { label: "Visite virtuelle 3D, à partir du 6e espace", detail: null, quantity: 1, unitPrice: 10_000, rate: null },
-    ],
+    lines: [fee("Option Le chemin", 15_000, "Du point de repère connu jusqu’à l’entrée")],
     official: [],
   },
   {
     id: "deplacement-3d",
     group: "Visites 3D et chantier",
-    name: "Déplacement 3D",
+    name: "Déplacement",
     approved: true,
-    lines: [fee("Déplacement", 15_000)],
+    caution: "Hors de Ouagadougou seulement. Écrivez le montant convenu avec le client.",
+    lines: [fee("Déplacement hors de Ouagadougou", 0)],
     official: [],
   },
   {
@@ -157,6 +156,21 @@ export const SERVICES: Service[] = [
     official: [],
   },
 ];
+
+/**
+ * The fee lines of a 3D tour. The tier is passed in, so its one home stays
+ * lib/ventes-3d/core.ts.
+ */
+export function visite3dLines(spaces: number, tier: { firstSpaces: number; firstPrice: number; nextPrice: number }): FeeLine[] {
+  const first = Math.min(spaces, tier.firstSpaces);
+  const next = spaces - first;
+  const line = (label: string, quantity: number, unitPrice: number): FeeLine => ({ label, detail: null, quantity, unitPrice, rate: null });
+  if (next <= 0) return [line("Visite virtuelle 3D, par espace", first, tier.firstPrice)];
+  return [
+    line(`Visite virtuelle 3D, espaces 1 à ${tier.firstSpaces}`, first, tier.firstPrice),
+    line(`Visite virtuelle 3D, à partir du ${tier.firstSpaces + 1}e espace`, next, tier.nextPrice),
+  ];
+}
 
 // ── Totals ─────────────────────────────────────────────────────────────────
 export const lineAmount = (l: Pick<FeeLine, "quantity" | "unitPrice" | "rate">) => (l.rate ? 0 : l.quantity * l.unitPrice);

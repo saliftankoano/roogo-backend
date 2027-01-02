@@ -6,6 +6,10 @@ What shipped, when. One line each, newest first. The _why_ lives in
 
 Unreleased work, including the ROO-20 draft PRs, is tracked in [ROADMAP.md](./ROADMAP.md). Do not infer a release from local validation or preview deployment.
 
+## 2027-01-02
+
+- **Devis: 3D tours priced from the number of spaces** (web, branch `claude/devis-visites-3d`, not live yet, no migration): type the number of spaces and the quote gets the Ventes 3D tier (15 000 FCFA up to the 5th, then 10 000). Fixes the 15 000 FCFA « Déplacement » line, which was really the option « Le chemin »: the option now has its own button, and travel outside Ouagadougou starts empty.
+
 ## 2026-12-31
 
 - **Devis: quotes in one standard format** (web, branch `claude/roogo-devis`, not live yet, **migration 124 run by Salif on 2026-12-31**): `/admin/devis` (Plus › Pilotage, Fondateur and Directeur). Pick jobs from the service menu, check the prices, save, and get a French PDF laid out like the team's earlier Word quote, on Roogo's letterhead. Roogo's fee and the official fees are two separate tables. The fee is split 50 / 50 by default, the official part is due in full before Roogo pays an office. A finalised quote can be sent by WhatsApp (link valid 7 days), marked accepted or refused, and copied, never edited. Also fixes « quatre-vingt mille » on 3D receipts. [Decision](./DECISIONS.md#devis-official-fees-stay-apart-from-roogos-fee-and-a-sent-quote-is-frozen--2026-12-31).
